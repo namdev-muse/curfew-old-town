@@ -6,7 +6,7 @@
 <title>Curfew in the Old Town</title>
 <meta name="description" content="A 3D moonlit stealth puzzle. Step the night porter through the old town, deliver every parcel to its marked door, and reach the gate before the watchmen's lanterns find you.">
 <link rel="icon" href="favicon.svg">
-<link rel="stylesheet" href="style.css?v=0.4.0">
+<link rel="stylesheet" href="style.css?v=0.5.0">
 <script type="importmap">
 { "imports": {
   "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
@@ -17,6 +17,7 @@
 <body>
 <canvas id="scene"></canvas>
 <div id="floaters" aria-hidden="true"></div>
+<div id="vignette" aria-hidden="true"></div>
 
 <div id="hud" class="hidden">
   <section id="log-card" aria-label="Porter's log">
@@ -40,6 +41,9 @@
       <span><i class="sw door"></i>parcel door</span>
       <span><i class="sw gate"></i>town gate</span>
       <span><i class="sw watch"></i>watchman</span>
+      <span><i class="sw porter"></i>you, the porter</span>
+      <span><i class="sw shade"></i>shadow alcove</span>
+      <span><i class="sw pebble"></i>pebble lands / will hear</span>
     </div>
     <div id="rule-chips"></div>
     <p id="readout" role="status">The curfew bell has rung. Step softly, porter.</p>
@@ -85,6 +89,7 @@
 
 <div id="menu" class="overlay">
   <section id="notice-board" aria-label="Curfew notice board">
+    <span class="pin pin-tl" aria-hidden="true"></span><span class="pin pin-tr" aria-hidden="true"></span><span class="pin pin-bl" aria-hidden="true"></span><span class="pin pin-br" aria-hidden="true"></span>
     <div class="board-title-block">
       <svg id="moon-seal" viewBox="0 0 100 100" aria-hidden="true">
         <circle cx="50" cy="50" r="46" fill="none" stroke="#b98a3e" stroke-width="1.6"/>
@@ -113,6 +118,6 @@
   </section>
 </div>
 
-<script type="module" src="game.js?v=0.4.0"></script>
+<script type="module" src="game.js?v=0.5.0"></script>
 </body>
 </html>

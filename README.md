@@ -31,7 +31,8 @@ fixed patrol loop.
   **shadow alcoves** (VII — stand in the dark recess and the
   lantern cannot catch you, though his boots still can),
   **thrown pebbles** (VIII — **F** throws toward your last
-  step; a watchman who hears it turns and misses his patrol
+  step; the cream diamond previews where it will land and which
+  watchmen will hear it; a hearer turns and misses his patrol
   step; three per street), and the **curfew bell** (IX — every
   sixth move it tolls and every watchman halts, listening).
   Streets X–XII combine all three.
@@ -76,8 +77,11 @@ is unwinnable without the bell at all).
   solver. `game.js` is rendering, animation, audio and UI.
 - Authored figures (porter with satchel and lantern, watchmen
   with lantern staffs), timber-framed houses with lit windows,
-  market stalls, clock tower, moon, mist and bats — all
-  procedural, no assets. WebAudio-synthesized sound.
+  dressed market stalls, clock tower, cratered moon, gradient
+  sky, festoon lanterns, chimney smoke, mist and bats — all
+  procedural, no assets. Canvas textures (cobbles, slate,
+  timber, stone, door planks), ACES tone mapping and selective
+  bloom on lantern glass. WebAudio-synthesized sound.
 - Settings (camera sway, reduce flashing, volume) and best
   ranks persist in `localStorage`.
 - Playtest deep links (not in the player UI): `?level=N`,

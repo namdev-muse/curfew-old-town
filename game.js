@@ -1,15 +1,19 @@
-// Curfew in the Old Town v0.4.0 — 3D moonlit stealth puzzle.
+// Curfew in the Old Town v0.5.0 — 3D moonlit stealth puzzle.
 // Step the night porter one cobble at a time, deliver every parcel
 // to its marked door, reach the town gate, and stay out of the
 // watchmen's lantern light. Three.js 0.160.0 via unpkg import map;
 // sim in physics.js.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   VERSION, LEVELS, SEALED_STREETS, DIRS, DIR_ORDER, WAIT, THROW,
   initialState, step, guardsAt, guardsOf, visionCells, legalActions,
-  inShadow, bellCountdown,
-} from './physics.js?v=0.4.0';
+  inShadow, bellCountdown, pebbleThrow,
+} from './physics.js?v=0.5.0';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -87,19 +91,32 @@ const sfx = {
 // ---------- renderer / scene ----------
 const canvas = $('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.18;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x141a3d);
 scene.fog = new THREE.Fog(0x141a3d, 30, 72);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 140);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 160);
+// Selective bloom (M5 PEAK pass): threshold high so only lantern
+// glass, lit windows and the moon halo bloom — cobbles and UI
+// markers stay crisp and exact.
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(480, 270), 0.38, 0.55, 0.82);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+// Adaptive quality (M5): if frames run slow (software GL, old
+// GPU), bloom switches off and the lantern halos carry the glow.
+let bloomEnabled = true;
+let frameEma = 0.016;
+let realElapsed = 0;
 
-const hemi = new THREE.HemisphereLight(0x8fa3e8, 0x1c1a30, 0.55);
+const hemi = new THREE.HemisphereLight(0x93a8ee, 0x241e38, 0.62);
 scene.add(hemi);
 const moonLight = new THREE.DirectionalLight(0xb9c8ff, 1.55);
 moonLight.position.set(-9, 15, -6);
@@ -141,10 +158,17 @@ const cobbleTex = canvasTexture(256, (g, s) => {
     g.beginPath();
     g.roundRect(i * cell + pad, j * cell + pad, cell - pad * 2, cell - pad * 2, 13);
     g.fill();
-    g.fillStyle = 'rgba(200,214,255,0.13)';
+    g.fillStyle = 'rgba(200,214,255,0.16)';
     g.beginPath();
     g.roundRect(i * cell + pad + 4, j * cell + pad + 3, cell - pad * 2 - 10, 9, 5);
     g.fill();
+    // wet speckle + the odd amber reflection fleck (M5 materials)
+    for (let k = 0; k < 14; k++) {
+      const hx = hash(i * 91 + j * 57 + k * 13), hy = hash(i * 43 + j * 71 + k * 29);
+      g.fillStyle = k === 0 ? 'rgba(240,168,50,0.20)' : `rgba(220,230,255,${0.05 + hx * 0.1})`;
+      g.fillRect(i * cell + pad + hx * (cell - pad * 2 - 3),
+        j * cell + pad + hy * (cell - pad * 2 - 3), 2.2, 2.2);
+    }
   }
 });
 const plasterTex = canvasTexture(128, (g, s) => {
@@ -157,15 +181,88 @@ const plasterTex = canvasTexture(128, (g, s) => {
   g.strokeRect(1, 1, s - 2, s - 2);
 });
 const awningTex = (a, b) => canvasTexture(128, (g, s) => {
-  for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? a : b; g.fillRect(i * s / 8, 0, s / 8, s); }
+  for (let i = 0; i < 8; i++) {
+    g.fillStyle = i % 2 ? a : b; g.fillRect(i * s / 8, 0, s / 8, s);
+    g.fillStyle = 'rgba(20,16,40,0.28)'; g.fillRect(i * s / 8, 0, 2, s); // seam
+    g.fillStyle = 'rgba(255,246,220,0.14)'; g.fillRect(i * s / 8 + 3, 0, 3, s);
+  }
+  for (let i = 0; i < 260; i++) { // canvas weave grime
+    g.fillStyle = `rgba(40,30,20,${0.04 + hash(i * 7) * 0.07})`;
+    g.fillRect(hash(i * 3) * s, hash(i * 11) * s, 2, 1.4);
+  }
+});
+// M5 material set: slate shingles, timber grain, stone blocks,
+// door planks — authored surfaces instead of flat fills.
+const slateTex = canvasTexture(128, (g, s) => {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);
+  const rows = 5, rh = s / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = -1; c < 4; c++) {
+      const off = (r % 2) * (s / 8), v = hash(r * 31 + c * 17);
+      g.fillStyle = `rgba(18,20,48,${0.14 + v * 0.22})`;
+      g.fillRect(c * s / 4 + off + 1.5, r * rh + 1.5, s / 4 - 3, rh - 3);
+      g.fillStyle = 'rgba(210,222,255,0.20)';
+      g.fillRect(c * s / 4 + off + 3, r * rh + rh - 5, s / 4 - 6, 2.4); // moonlit lip
+    }
+  }
+});
+const timberTex = canvasTexture(128, (g, s) => {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 26; i++) {
+    g.strokeStyle = `rgba(24,14,6,${0.12 + hash(i) * 0.2})`;
+    g.lineWidth = 1 + hash(i * 3) * 2;
+    g.beginPath();
+    const y = hash(i * 7) * s;
+    g.moveTo(0, y); g.bezierCurveTo(s * 0.3, y + 4, s * 0.7, y - 4, s, y + 2); g.stroke();
+  }
+  for (let i = 0; i < 5; i++) { // knots
+    g.strokeStyle = 'rgba(24,14,6,0.4)'; g.lineWidth = 1.6;
+    g.beginPath(); g.arc(hash(i * 13) * s, hash(i * 19) * s, 3 + hash(i) * 3, 0, 7); g.stroke();
+  }
+});
+const stoneTex = canvasTexture(128, (g, s) => {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);
+  const rows = 4, rh = s / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = -1; c < 3; c++) {
+      const off = (r % 2) * (s / 4), v = hash(r * 41 + c * 23);
+      g.fillStyle = `rgba(16,18,44,${0.10 + v * 0.18})`;
+      g.fillRect(c * s / 2 + off + 2, r * rh + 2, s / 2 - 4, rh - 4);
+      g.fillStyle = 'rgba(220,230,255,0.13)';
+      g.fillRect(c * s / 2 + off + 4, r * rh + 3, s / 2 - 8, 2.5);
+    }
+  }
+});
+const doorTex = canvasTexture(128, (g, s) => {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 5; i++) {
+    g.fillStyle = `rgba(20,10,4,${0.16 + hash(i * 7) * 0.14})`;
+    g.fillRect(i * s / 5, 0, 2.5, s);
+    g.fillStyle = 'rgba(255,220,170,0.10)';
+    g.fillRect(i * s / 5 + 4, 0, 3, s);
+  }
+  for (let i = 0; i < 18; i++) {
+    g.strokeStyle = `rgba(20,10,4,${0.10 + hash(i) * 0.14})`;
+    g.beginPath(); const x = hash(i * 11) * s;
+    g.moveTo(x, 0); g.lineTo(x + (hash(i * 3) - 0.5) * 8, s); g.stroke();
+  }
+});
+const glowTex = canvasTexture(128, (g, s) => {
+  const grad = g.createRadialGradient(s/2, s/2, 2, s/2, s/2, s/2);
+  grad.addColorStop(0, 'rgba(255,214,140,0.95)');
+  grad.addColorStop(0.35, 'rgba(245,168,62,0.42)');
+  grad.addColorStop(1, 'rgba(245,168,62,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, s, s);
 });
 const MAT = {
-  cobble: new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.92 }),
+  cobble: new THREE.MeshStandardMaterial({ map: cobbleTex, bumpMap: cobbleTex, bumpScale: 0.6, roughness: 0.82 }),
   slabSide: mat(0x1d2044, 0.95),
   groundFar: mat(0x171b3a, 1),
-  slate: mat(0x2c3358, 0.8), slate2: mat(0x38406e, 0.8),
-  timber: mat(0x4a3423, 0.9), timberDark: mat(0x33241a, 0.92),
-  stone: mat(0x565d85, 0.9),
+  slate: new THREE.MeshStandardMaterial({ color: 0x39406e, map: slateTex, bumpMap: slateTex, bumpScale: 0.5, roughness: 0.78 }),
+  slate2: new THREE.MeshStandardMaterial({ color: 0x424c7e, map: slateTex, bumpMap: slateTex, bumpScale: 0.5, roughness: 0.78 }),
+  timber: new THREE.MeshStandardMaterial({ color: 0x6b4a2e, map: timberTex, roughness: 0.9 }),
+  timberDark: new THREE.MeshStandardMaterial({ color: 0x4a3220, map: timberTex, roughness: 0.92 }),
+  stone: new THREE.MeshStandardMaterial({ color: 0x6d76a3, map: stoneTex, bumpMap: stoneTex, bumpScale: 0.4, roughness: 0.88 }),
   brass: mat(0xb98a3e, 0.38, 0.75),
   iron: mat(0x23263e, 0.55, 0.6),
   windowLit: new THREE.MeshStandardMaterial({
@@ -173,7 +270,7 @@ const MAT = {
   windowDark: mat(0x141830, 0.35, 0.2),
   lanternGlow: new THREE.MeshStandardMaterial({
     color: 0xffc46b, emissive: 0xf59a2e, emissiveIntensity: 2.6, roughness: 0.3 }),
-  doorWood: mat(0x6b4026, 0.85),
+  doorWood: new THREE.MeshStandardMaterial({ color: 0x8a5a34, map: doorTex, roughness: 0.85 }),
   parcel: mat(0xa97c4a, 0.9), parcelBand: mat(0x7a2e2e, 0.8),
   skin: mat(0xe0b08c, 0.7),
   porterCoat: mat(0x7a3b2e, 0.88), porterScarf: mat(0xe8b64c, 0.85),
@@ -197,14 +294,15 @@ const MAT = {
   visionEdge: new THREE.MeshBasicMaterial({
     color: 0xffc46b, transparent: true, opacity: 0.75, depthWrite: false, depthTest: false }),
   stepHint: new THREE.MeshBasicMaterial({
-    color: 0xdfe8ff, transparent: true, opacity: 0.16, depthWrite: false, depthTest: false }),
+    color: 0xdfe8ff, transparent: true, opacity: 0.3, depthWrite: false, depthTest: false }),
   doorRing: new THREE.MeshBasicMaterial({
-    color: 0xe8b64c, transparent: true, opacity: 0.85, depthWrite: false }),
+    color: 0xe8b64c, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }),
 };
-MAT.cobble.envMapIntensity = 0.25;
+MAT.cobble.envMapIntensity = 0.4;
+for (const m of [MAT.slate, MAT.slate2, MAT.timber, MAT.timberDark, MAT.stone, MAT.doorWood]) m.envMapIntensity = 0.32;
 const PLASTER = [0x5a5278, 0x6b5a6e, 0x4a5a7d, 0x77624f, 0x524a72, 0x63536a]
   .map((c) => {
-    const m = new THREE.MeshStandardMaterial({ color: c, map: plasterTex, roughness: 0.92 });
+    const m = new THREE.MeshStandardMaterial({ color: c, map: plasterTex, bumpMap: plasterTex, bumpScale: 0.25, roughness: 0.92 });
     m.envMapIntensity = 0.3;
     return m;
   });
@@ -232,6 +330,16 @@ function ball(r, material, x = 0, y = 0, z = 0) {
 const backdrop = new THREE.Group();
 scene.add(backdrop);
 {
+  // gradient night sky dome: indigo zenith to a paler horizon
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(78, 24, 16),
+    new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false,
+      map: canvasTexture(256, (g, s) => {
+        const grad = g.createLinearGradient(0, 0, 0, s);
+        grad.addColorStop(0, '#0a0e2c'); grad.addColorStop(0.52, '#18204c');
+        grad.addColorStop(0.78, '#2c3568'); grad.addColorStop(1, '#3d4478');
+        g.fillStyle = grad; g.fillRect(0, 0, s, s);
+      }) }));
+  backdrop.add(sky);
   const far = new THREE.Mesh(new THREE.CircleGeometry(46, 40), MAT.groundFar);
   far.rotation.x = -Math.PI / 2; far.position.y = -0.32; far.receiveShadow = true;
   backdrop.add(far);
@@ -244,11 +352,25 @@ scene.add(backdrop);
   starGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   backdrop.add(new THREE.Points(starGeo, new THREE.PointsMaterial({
     color: 0xdfe8ff, size: 0.24, transparent: true, opacity: 0.85, fog: false })));
-  const moon = new THREE.Mesh(new THREE.CircleGeometry(2.5, 36),
-    new THREE.MeshBasicMaterial({ color: 0xf2ecd8, fog: false }));
+  const moon = new THREE.Mesh(new THREE.CircleGeometry(2.7, 40),
+    new THREE.MeshBasicMaterial({ fog: false,
+      map: canvasTexture(256, (g, s) => {
+        g.fillStyle = '#f4eed9'; g.beginPath(); g.arc(s/2, s/2, s/2, 0, 7); g.fill();
+        for (let i = 0; i < 26; i++) { // craters
+          const a = hash(i * 7) * 6.28, r = hash(i * 13) * s * 0.36;
+          g.fillStyle = `rgba(150,146,128,${0.14 + hash(i) * 0.2})`;
+          g.beginPath();
+          g.arc(s/2 + Math.cos(a) * r, s/2 + Math.sin(a) * r, 4 + hash(i * 3) * 15, 0, 7);
+          g.fill();
+        }
+        const shade = g.createRadialGradient(s*0.38, s*0.36, s*0.1, s/2, s/2, s*0.52);
+        shade.addColorStop(0, 'rgba(255,255,255,0.25)');
+        shade.addColorStop(1, 'rgba(90,92,120,0.38)');
+        g.fillStyle = shade; g.beginPath(); g.arc(s/2, s/2, s/2, 0, 7); g.fill();
+      }) }));
   moon.position.set(-15, 15, -36); moon.lookAt(0, 4, 14);
   backdrop.add(moon);
-  const halo = new THREE.Mesh(new THREE.CircleGeometry(4.4, 36),
+  const halo = new THREE.Mesh(new THREE.CircleGeometry(5.2, 36),
     new THREE.MeshBasicMaterial({ color: 0xcdd8ff, transparent: true, opacity: 0.16, fog: false, depthWrite: false }));
   halo.position.copy(moon.position).z -= 0.4; halo.lookAt(0, 4, 14);
   backdrop.add(halo);
@@ -288,7 +410,20 @@ scene.add(backdrop);
   tower.add(handH, handM);
   tower.position.set(11.5, 0, -11.5);
   backdrop.add(tower);
+  // a slimmer church spire west, second landmark in the layering
+  const spireTower = new THREE.Group();
+  spireTower.add(box(1.7, 7.2, 1.7, mat(0x323a66, 0.95), 0, 3.3, 0));
+  const spire2 = new THREE.Mesh(new THREE.ConeGeometry(1.35, 4.2, 4), MAT.slate2);
+  spire2.position.y = 9.0; spire2.rotation.y = Math.PI / 4;
+  spireTower.add(spire2);
+  spireTower.add(ball(0.14, MAT.brass, 0, 11.25, 0));
+  const spireWin = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 1.1), MAT.windowLit);
+  spireWin.position.set(0, 5.6, 0.87);
+  spireTower.add(spireWin);
+  spireTower.position.set(-13.5, 0, -10);
+  backdrop.add(spireTower);
 }
+backdrop.traverse((o) => { o.castShadow = false; });
 const mistBanks = [];
 for (let i = 0; i < 7; i++) {
   const mist = new THREE.Mesh(new THREE.PlaneGeometry(9 + hash(i * 7) * 7, 1.5), MAT.mist);
@@ -309,6 +444,60 @@ for (let i = 0; i < 5; i++) {
   backdrop.add(bat);
 }
 
+// ---------- particles: bursts, chimney smoke, dust motes ----------
+const particlePool = [];
+for (let i = 0; i < 130; i++) {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, transparent: true, opacity: 0, depthWrite: false,
+    blending: THREE.AdditiveBlending }));
+  sprite.visible = false;
+  scene.add(sprite);
+  particlePool.push({ sprite, vel: new THREE.Vector3(), life: 0, maxLife: 1, grav: 0, size: 0.2 });
+}
+function spawnBurst(wx, wy, wz, color, n = 16, speed = 1.1, life = 0.8, size = 0.22, grav = -0.6) {
+  let spawned = 0;
+  for (const pt of particlePool) {
+    if (spawned >= n) break;
+    if (pt.life > 0) continue;
+    spawned++;
+    pt.life = pt.maxLife = life * (0.65 + Math.random() * 0.6);
+    pt.grav = grav; pt.size = size * (0.7 + Math.random() * 0.7);
+    pt.sprite.position.set(wx, wy, wz);
+    const a = Math.random() * Math.PI * 2, up = 0.5 + Math.random() * 0.9;
+    pt.vel.set(Math.cos(a) * speed * Math.random(), up * speed, Math.sin(a) * speed * Math.random());
+    pt.sprite.material.color.set(color);
+    pt.sprite.visible = true;
+  }
+}
+let smokeSources = [];
+const smokePuffs = [];
+for (let i = 0; i < 20; i++) {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: MAT.mist.map, color: 0x7787ad, transparent: true, opacity: 0, depthWrite: false }));
+  sprite.visible = false;
+  scene.add(sprite);
+  smokePuffs.push({ sprite, phase: i / 20, src: i });
+}
+const motes = (() => {
+  const geo = new THREE.BufferGeometry();
+  const pts = [];
+  for (let i = 0; i < 150; i++)
+    pts.push((hash(i * 3) - 0.5) * 17, 0.3 + hash(i * 7) * 2.6, (hash(i * 11) - 0.5) * 12);
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  const points = new THREE.Points(geo, new THREE.PointsMaterial({
+    color: 0xf0c98a, size: 0.05, transparent: true, opacity: 0.5, depthWrite: false }));
+  scene.add(points);
+  return points;
+})();
+// bell toll ring, reused
+const bellRing = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.0, 48),
+  new THREE.MeshBasicMaterial({ color: 0xe8dcc0, transparent: true, opacity: 0,
+    depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
+bellRing.rotation.x = -Math.PI / 2;
+bellRing.renderOrder = 9;
+bellRing.visible = false;
+scene.add(bellRing);
+
 // ---------- authored figures ----------
 function buildLantern(scale = 1) {
   const g = new THREE.Group();
@@ -323,8 +512,14 @@ function buildLantern(scale = 1) {
   const cap = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.14, 4), MAT.iron);
   cap.position.y = 0.26; cap.rotation.y = Math.PI / 4; cap.castShadow = true;
   g.add(cap);
+  const haloSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, transparent: true, opacity: 0.38, depthWrite: false,
+    blending: THREE.AdditiveBlending }));
+  haloSprite.scale.setScalar(0.95);
+  g.add(haloSprite);
   g.scale.setScalar(scale);
   g.userData.glow = glow;
+  g.userData.halo = haloSprite;
   return g;
 }
 
@@ -332,32 +527,48 @@ function buildLantern(scale = 1) {
 // A ground ring marking exactly which cobble a figure stands on.
 // depthTest off + high renderOrder: it stays readable even when a
 // market stall hides the figure itself (M1 playtest caveat).
-function cellRing(color, facingChevron = false) {
+function cellRing(color, facingChevron = false, innerColor = null) {
   const g = new THREE.Group();
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.46, 32),
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.33, 0.47, 36),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.03;
-  ring.renderOrder = 6;
+  ring.renderOrder = 7;
   g.add(ring);
+  if (innerColor) { // porter's cream inner ring (M5 identity)
+    const inner = new THREE.Mesh(new THREE.RingGeometry(0.24, 0.31, 36),
+      new THREE.MeshBasicMaterial({ color: innerColor, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+    inner.rotation.x = -Math.PI / 2;
+    inner.position.y = 0.032;
+    inner.renderOrder = 7;
+    g.add(inner);
+  }
   // a faint plumb-line from ring to shoulders, so the eye can
   // always pair a figure with its cobble even behind a stall
   // canopy or a foreground roof (M2 readability NO-GO fix)
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.45, 8),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false }));
   beam.position.y = 0.75;
-  beam.renderOrder = 6;
+  beam.renderOrder = 7;
   g.add(beam);
   if (facingChevron) {
     // a small chevron on the ring's facing edge (the figure group
     // rotates with facing), so patrol direction reads even when
     // the body is behind a stall — facing, never a suggested move
-    const chev = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.26, 3),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+    // dark underlay first, so the chevron reads on amber tiles
+    const under = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.44, 3),
+      new THREE.MeshBasicMaterial({ color: 0x10142e, transparent: true, opacity: 0.85, depthTest: false, depthWrite: false }));
+    under.rotation.x = -Math.PI / 2;
+    under.rotation.z = Math.PI;
+    under.position.set(0, 0.033, 0.58);
+    under.renderOrder = 7;
+    g.add(under);
+    const chev = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.37, 3),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthTest: false, depthWrite: false }));
     chev.rotation.x = -Math.PI / 2;
     chev.rotation.z = Math.PI;
-    chev.position.set(0, 0.035, 0.52);
-    chev.renderOrder = 6;
+    chev.position.set(0, 0.037, 0.58);
+    chev.renderOrder = 8;
     g.add(chev);
   }
   return g;
@@ -372,13 +583,25 @@ function buildPorter(withPouch) {
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.07, 10, 20), MAT.porterScarf);
   scarf.position.y = 0.94; scarf.rotation.x = Math.PI / 2; scarf.castShadow = true;
   body.add(scarf);
+  // coat buttons, belt + buckle, scarf tail (M5 authored detail)
+  for (let i = 0; i < 3; i++) body.add(ball(0.032, MAT.brass, 0, 0.82 - i * 0.15, 0.27 - i * 0.02));
+  body.add(cyl(0.29, 0.31, 0.09, MAT.timberDark, 0, 0.44, 0, 16));
+  body.add(box(0.11, 0.08, 0.03, MAT.brass, 0, 0.44, 0.31));
+  const scarfTail = box(0.13, 0.34, 0.04, MAT.porterScarf, -0.16, 0.74, 0.24);
+  scarfTail.rotation.z = 0.16;
+  body.add(scarfTail);
   body.add(ball(0.19, MAT.skin, 0, 1.12, 0));
+  body.add(ball(0.045, MAT.skin, 0, 1.1, 0.19)); // nose
+  body.add(ball(0.035, mat(0x241c2e, 0.6), -0.07, 1.17, 0.17)); // eyes
+  body.add(ball(0.035, mat(0x241c2e, 0.6), 0.07, 1.17, 0.17));
   const cap = cyl(0.2, 0.21, 0.11, MAT.porterCap, 0, 1.28, 0, 16);
   body.add(cap);
   body.add(box(0.3, 0.035, 0.2, MAT.porterCap, 0, 1.24, 0.24)); // cap brim, faces +z
   // satchel with parcels on the back
   const satchel = box(0.42, 0.4, 0.2, MAT.satchel, 0, 0.66, -0.3);
   body.add(satchel);
+  body.add(box(0.44, 0.16, 0.22, MAT.timberDark, 0, 0.82, -0.3)); // satchel flap
+  body.add(box(0.09, 0.07, 0.03, MAT.brass, 0, 0.74, -0.42)); // buckle
   const strap = box(0.09, 0.62, 0.03, MAT.timberDark, 0.1, 0.78, 0.24);
   strap.rotation.z = 0.6;
   body.add(strap);
@@ -410,7 +633,7 @@ function buildPorter(withPouch) {
     body.add(cyl(0.07, 0.09, 0.07, MAT.timberDark, -0.3, 0.66, 0.14, 10));
     body.add(ball(0.045, mat(0x9aa3b5, 0.9), -0.3, 0.72, 0.14)); // one pebble peeking
   }
-  g.add(cellRing(0xffb03a)); // amber ring: the porter's cobble
+  g.add(cellRing(0xe85d3a, false, 0xfff3d6)); // vermilion + cream double ring: the porter's cobble, never a door's amber
   const bootL = box(0.13, 0.09, 0.24, MAT.timberDark, -0.13, 0.045, 0.03);
   const bootR = box(0.13, 0.09, 0.24, MAT.timberDark, 0.13, 0.045, 0.03);
   g.add(bootL, bootR);
@@ -437,6 +660,13 @@ function buildWatchman() {
   body.add(cyl(0.3, 0.32, 0.045, MAT.helmet, 0, 1.38, 0, 20)); // brim
   body.add(ball(0.06, MAT.brass, 0, 1.62, 0));
   body.add(box(0.16, 0.2, 0.03, MAT.brass, 0, 1.44, 0.23)); // helmet plate
+  body.add(cyl(0.33, 0.35, 0.1, MAT.iron, 0, 0.52, 0, 16)); // belt
+  body.add(box(0.13, 0.09, 0.03, MAT.brass, 0, 0.52, 0.35));
+  body.add(ball(0.09, MAT.watchSash, -0.27, 1.06, 0)); // epaulettes
+  body.add(ball(0.09, MAT.watchSash, 0.27, 1.06, 0));
+  body.add(ball(0.035, mat(0x14101e, 0.6), -0.07, 1.36, 0.18)); // eyes under the brim
+  body.add(ball(0.035, mat(0x14101e, 0.6), 0.07, 1.36, 0.18));
+  body.add(cyl(0.4, 0.43, 0.07, MAT.brass, 0, 0.16, 0, 16)); // coat-skirt trim
   // lantern staff held ahead — the light that catches you
   const staff = cyl(0.03, 0.035, 1.5, MAT.timber, 0.34, 0.75, 0.3, 8);
   staff.rotation.x = 0.16;
@@ -450,7 +680,7 @@ function buildWatchman() {
   const arm = cyl(0.06, 0.07, 0.5, MAT.watchCoat, 0.3, 0.95, 0.14, 10);
   arm.rotation.z = -0.55; arm.rotation.x = -0.45;
   body.add(arm);
-  g.add(cellRing(0x7fb0ff, true)); // icy-blue ring + facing chevron: the watchman's cobble
+  g.add(cellRing(0x8fc2ff, true)); // icy-blue ring + big facing chevron: the watchman's cobble
   const bootL = box(0.14, 0.1, 0.27, MAT.iron, -0.14, 0.05, 0.04);
   const bootR = box(0.14, 0.1, 0.27, MAT.iron, 0.14, 0.05, 0.04);
   g.add(bootL, bootR);
@@ -469,6 +699,9 @@ let stepHints = [];
 let lampLights = [];
 let stallAwnings = [];
 let foregroundHouses = [];
+let pebblePreview = null; // landing marker + hearing diamond + hearer rings
+let bellMesh = null;
+let bellPos = new THREE.Vector3(0, 2.4, 0);
 
 function cellToWorld(level, x, y) {
   return { wx: x - (level.w - 1) / 2, wz: y - (level.h - 1) / 2 };
@@ -491,6 +724,15 @@ function buildHouse(level, x, y) {
   const hgt = onSouth ? 0.6 + v * 0.22 : onNorth ? 2.1 + v * 0.9 : 1.5 + v * 0.8;
   const body = box(0.98, hgt, 0.98, own(PLASTER[Math.floor(v * PLASTER.length)]), 0, hgt / 2, 0);
   g.add(body);
+  // stone plinth + timber corner posts (M5 authored facade)
+  const plinth = box(1.02, 0.2, 1.02, own(MAT.stone), 0, 0.1, 0);
+  plinth.castShadow = false;
+  g.add(plinth);
+  for (const [px, pz] of [[-0.48, -0.48], [0.48, -0.48], [-0.48, 0.48], [0.48, 0.48]]) {
+    const post = box(0.09, hgt, 0.09, own(MAT.timberDark), px, hgt / 2, pz);
+    post.castShadow = false;
+    g.add(post);
+  }
   // timber framing
   g.add(box(1.0, 0.07, 1.0, own(MAT.timberDark), 0, hgt - 0.04, 0));
   g.add(box(1.0, 0.06, 1.0, own(MAT.timberDark), 0, 0.06, 0));
@@ -499,7 +741,11 @@ function buildHouse(level, x, y) {
   roof.position.y = hgt + roofH / 2 - 0.02; roof.rotation.y = Math.PI / 4;
   roof.castShadow = true; roof.receiveShadow = true;
   g.add(roof);
-  if (v > 0.35 && !onSouth) g.add(box(0.18, 0.5, 0.18, MAT.stone, 0.26, hgt + 0.42, -0.2));
+  if (v > 0.35 && !onSouth) {
+    g.add(box(0.18, 0.5, 0.18, MAT.stone, 0.26, hgt + 0.42, -0.2));
+    g.add(box(0.22, 0.06, 0.22, MAT.stone, 0.26, hgt + 0.7, -0.2)); // chimney cap
+    g.userData.chimney = { x: 0.26, y: hgt + 0.78, z: -0.2 };
+  }
   g.userData.fadeMats = fadeMats;
   // windows on the street-facing side (south face for north houses,
   // north face for south houses, inward for side houses)
@@ -514,6 +760,42 @@ function buildHouse(level, x, y) {
       else if (x === level.w - 1) { win.position.set(-0.5, wy, wx); win.rotation.y = -Math.PI / 2; }
       else { win.position.set(wx, wy, face * 0.5); if (face < 0) win.rotation.y = Math.PI; }
       g.add(win);
+      // frame, mullion cross and shutters (M5 window dress)
+      const frame = new THREE.Mesh(new THREE.PlaneGeometry(0.27, 0.37), own(MAT.timberDark));
+      frame.position.copy(win.position); frame.rotation.copy(win.rotation);
+      if (x === 0) frame.position.x -= 0.006;
+      else if (x === level.w - 1) frame.position.x += 0.006;
+      else frame.position.z -= face * 0.006;
+      g.add(frame);
+      const shutterMat = own([MAT.slate2, mat(0x2e4a4a, 0.9), mat(0x6e3a30, 0.9)][Math.floor(v * 3)]);
+      for (const side of [-1, 1]) {
+        const shutter = box(0.1, 0.34, 0.03, shutterMat, 0, 0, 0);
+        shutter.castShadow = false;
+        shutter.position.copy(win.position);
+        shutter.rotation.copy(win.rotation);
+        if (x === 0 || x === level.w - 1) shutter.position.z += side * 0.2;
+        else shutter.position.x += side * 0.2;
+        g.add(shutter);
+      }
+      if (lit && hash(x * 7 + y * 3 + wx * 20) > 0.55) { // flower box
+        const fb = box(0.3, 0.09, 0.09, own(MAT.timber), 0, 0, 0);
+        fb.castShadow = false;
+        fb.position.copy(win.position); fb.rotation.copy(win.rotation);
+        fb.position.y -= 0.23;
+        if (x === 0) fb.position.x += 0.05;
+        else if (x === level.w - 1) fb.position.x -= 0.05;
+        else fb.position.z += face * 0.05;
+        g.add(fb);
+        for (let fi = 0; fi < 3; fi++) {
+          const bloom = ball(0.045, own(mat(fi % 2 ? 0x9c4450 : 0x4a6e3a, 0.9)), 0, 0, 0);
+          bloom.castShadow = false;
+          bloom.position.copy(fb.position);
+          bloom.position.y += 0.07;
+          if (x === 0 || x === level.w - 1) bloom.position.z += (fi - 1) * 0.1;
+          else bloom.position.x += (fi - 1) * 0.1;
+          g.add(bloom);
+        }
+      }
       const sill = box(0.26, 0.04, 0.05, own(MAT.timber), 0, 0, 0);
       sill.position.copy(win.position);
       sill.position.y -= 0.18;
@@ -527,28 +809,86 @@ function buildHouse(level, x, y) {
 function buildStall(x, y) {
   const g = new THREE.Group();
   const v = hash(x * 41 + y * 19);
-  const counterMat = MAT.timber.clone(); counterMat.transparent = true;
-  const counterTopMat = MAT.timberDark.clone(); counterTopMat.transparent = true;
-  g.add(box(0.86, 0.5, 0.7, counterMat, 0, 0.25, 0));
-  g.add(box(0.92, 0.07, 0.76, counterTopMat, 0, 0.53, 0));
+  // every stall material is cloned + transparent so the whole
+  // stall (goods included) fades in the occlusion cutaway (M5)
+  const fadeMats = [];
+  const own = (m) => { const c = m.clone(); c.transparent = true; fadeMats.push(c); return c; };
+  g.add(box(0.86, 0.5, 0.7, own(MAT.timber), 0, 0.25, 0));
+  g.add(box(0.92, 0.07, 0.76, own(MAT.timberDark), 0, 0.53, 0));
   for (const [sx, sz] of [[-0.4, -0.32], [0.4, -0.32], [-0.4, 0.32], [0.4, 0.32]]) {
-    g.add(cyl(0.035, 0.035, 0.95, MAT.timber, sx, 0.48, sz, 8));
+    g.add(cyl(0.035, 0.035, 0.95, own(MAT.timber), sx, 0.48, sz, 8));
   }
   const awningMat = new THREE.MeshStandardMaterial({
     map: awningTex(v > 0.5 ? '#8a4638' : '#33507a', '#e7d7ae'), roughness: 0.9, side: THREE.DoubleSide,
     transparent: true });
   awningMat.envMapIntensity = 0.3;
+  fadeMats.push(awningMat);
   const awning = box(1.02, 0.045, 0.92, awningMat, 0, 1.0, 0);
   awning.rotation.x = 0.22;
   g.add(awning);
+  // scalloped valance along the awning's front edge
+  for (let i = 0; i < 7; i++) {
+    const scallop = ball(0.075, awningMat, -0.42 + i * 0.14, 0.9, 0.47);
+    scallop.scale.set(1, 0.62, 0.4);
+    scallop.castShadow = false;
+    g.add(scallop);
+  }
   g.userData.awningMat = awningMat;
-  g.userData.fadeMats = [awningMat, counterMat, counterTopMat];
-  // wares: crates, sacks, barrels
-  g.add(box(0.3, 0.26, 0.3, MAT.parcel, -0.22, 0.7, 0.08));
-  g.add(ball(0.17, mat(0x8a7a52, 0.95), 0.2, 0.68, -0.05));
-  const barrel = cyl(0.17, 0.15, 0.42, MAT.timber, 0.42, 0.21, 0.34, 12);
+  g.userData.fadeMats = fadeMats;
+  // wares by stall character: fruit, jars, cloth, bread (M5)
+  const kind = Math.floor(v * 4);
+  if (kind === 0) { // fruit crate
+    g.add(box(0.44, 0.16, 0.36, own(MAT.parcel), -0.14, 0.64, 0.05));
+    const fruitCols = [0xa83a34, 0xd97e2e, 0x7a9c3a];
+    for (let i = 0; i < 9; i++) {
+      const fruit = ball(0.062, own(mat(fruitCols[i % 3], 0.55)),
+        -0.3 + (i % 3) * 0.15, 0.76 + Math.floor(i / 6) * 0.08, -0.05 + Math.floor(i / 3) % 2 * 0.17);
+      fruit.castShadow = false;
+      g.add(fruit);
+    }
+  } else if (kind === 1) { // jars and bottles
+    for (let i = 0; i < 4; i++) {
+      const jar = cyl(0.055, 0.075, 0.24, own(mat([0x2e5a5e, 0x7a4a2b, 0x44507e, 0x6e3a4a][i], 0.35)),
+        -0.3 + i * 0.19, 0.69, 0.02 + (i % 2) * 0.14, 12);
+      jar.castShadow = false;
+      g.add(jar);
+      g.add(cyl(0.03, 0.03, 0.06, own(MAT.timberDark), -0.3 + i * 0.19, 0.84, 0.02 + (i % 2) * 0.14, 8));
+    }
+  } else if (kind === 2) { // cloth rolls
+    for (let i = 0; i < 3; i++) {
+      const roll = cyl(0.07, 0.07, 0.62, own(mat([0x7a2e3e, 0x2e4a6e, 0x9c7a34][i], 0.95)),
+        -0.08, 0.64 + i * 0.11, -0.08 + i * 0.09, 12);
+      roll.rotation.z = Math.PI / 2;
+      roll.castShadow = false;
+      g.add(roll);
+    }
+  } else { // bread loaves on a board
+    g.add(box(0.56, 0.04, 0.34, own(MAT.timber), -0.08, 0.59, 0.04));
+    for (let i = 0; i < 4; i++) {
+      const loaf = ball(0.1, own(mat(0xc08a4a, 0.85)), -0.28 + i * 0.15, 0.66, 0.04 + (i % 2) * 0.08);
+      loaf.scale.set(1.25, 0.62, 0.8);
+      loaf.castShadow = false;
+      g.add(loaf);
+    }
+  }
+  g.add(box(0.3, 0.26, 0.3, own(MAT.parcel), 0.28, 0.7, -0.14));
+  const sack = ball(0.17, own(mat(0x8a7a52, 0.95)), 0.3, 0.66, 0.18);
+  sack.scale.y = 0.85;
+  g.add(sack);
+  const barrel = cyl(0.17, 0.15, 0.42, own(MAT.timber), 0.44, 0.21, 0.36, 12);
   g.add(barrel);
-  g.add(cyl(0.175, 0.175, 0.05, MAT.iron, 0.42, 0.34, 0.34, 12));
+  g.add(cyl(0.175, 0.175, 0.05, own(MAT.iron), 0.44, 0.34, 0.36, 12));
+  g.add(cyl(0.165, 0.165, 0.05, own(MAT.iron), 0.44, 0.12, 0.36, 12));
+  // hanging sign + a small stall lantern (emissive, no light cost)
+  const sign = box(0.34, 0.22, 0.03, own(mat(0xe7d7ae, 0.9)), 0, 0.34, 0.37);
+  sign.castShadow = false;
+  g.add(sign);
+  g.add(ball(0.045, own(MAT.brass), 0, 0.34, 0.4));
+  const stallLamp = buildLantern(0.62);
+  stallLamp.position.set(-0.42, 0.82, 0.36);
+  stallLamp.traverse((o) => { if (o.material && o.material.clone) o.material = own(o.material); });
+  g.add(stallLamp);
+  g.traverse((o) => { if (o !== awning) o.castShadow = false; });
   return g;
 }
 
@@ -565,6 +905,25 @@ function buildDoorProp() {
   glowSlit.position.set(0, 0.59, -0.335);
   g.add(glowSlit);
   g.add(ball(0.045, MAT.brass, 0.19, 0.6, -0.31));
+  // stone steps, brass plaque, keystone, wreath (M5)
+  const step1 = box(0.78, 0.09, 0.3, MAT.stone, 0, 0.045, -0.12);
+  const step2 = box(0.66, 0.09, 0.22, MAT.stone, 0, 0.13, -0.2);
+  step1.castShadow = step2.castShadow = false;
+  g.add(step1, step2);
+  g.add(box(0.16, 0.22, 0.1, MAT.stone, 0, 1.44, -0.36)); // keystone
+  const plaque = box(0.14, 0.18, 0.03, MAT.brass, -0.34, 0.95, -0.27);
+  plaque.castShadow = false;
+  g.add(plaque);
+  const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.05, 8, 18), mat(0x2e5230, 0.95));
+  wreath.position.set(0, 0.92, -0.3);
+  wreath.castShadow = false;
+  g.add(wreath);
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2;
+    const berry = ball(0.032, mat(0xa83a34, 0.6), Math.cos(a) * 0.15, 0.92 + Math.sin(a) * 0.15, -0.26);
+    berry.castShadow = false;
+    g.add(berry);
+  }
   const lamp = buildLantern(0.8);
   lamp.position.set(0.48, 1.05, -0.3);
   g.add(lamp);
@@ -609,6 +968,19 @@ function buildGateProp() {
   barsL.position.set(-0.38, 0, -0.28); barsL.rotation.y = 0.85;
   barsR.position.set(0.38, 0, -0.28); barsR.rotation.y = -0.85;
   g.add(barsL, barsR);
+  g.add(box(0.2, 0.3, 0.12, MAT.stone, 0, 2.24, -0.28)); // keystone
+  // curfew pennants under the arch (M5)
+  const pennantShape = new THREE.Shape();
+  pennantShape.moveTo(-0.15, 0); pennantShape.lineTo(0.15, 0); pennantShape.lineTo(0, -0.46);
+  pennantShape.closePath();
+  [-0.34, 0, 0.34].forEach((px, i) => {
+    const pennant = new THREE.Mesh(new THREE.ShapeGeometry(pennantShape),
+      new THREE.MeshStandardMaterial({ color: [0x7a2e3e, 0xe7d7ae, 0x2e4a6e][i],
+        roughness: 0.9, side: THREE.DoubleSide }));
+    pennant.position.set(px, 1.86, -0.02);
+    pennant.castShadow = false;
+    g.add(pennant);
+  });
   const lampL = buildLantern(1.0); lampL.position.set(-0.52, 1.72, 0.02);
   const lampR = buildLantern(1.0); lampR.position.set(0.52, 1.72, 0.02);
   g.add(lampL, lampR);
@@ -649,6 +1021,7 @@ function buildLevel(level) {
   levelGroup = new THREE.Group();
   scene.add(levelGroup);
   doorProps = []; watchmen = []; visionMeshes = []; stepHints = []; lampLights = []; stallAwnings = []; foregroundHouses = [];
+  smokeSources = []; bellMesh = null;
 
   const slab = box(level.w + 0.7, 0.34, level.h + 0.7, MAT.slabSide, 0, -0.18, 0);
   slab.castShadow = false;
@@ -672,6 +1045,34 @@ function buildLevel(level) {
     if (!border) stallAwnings.push({ mats: prop.userData.fadeMats, x: wall.x, y: wall.y });
     if (border && wall.y === level.h - 1 && prop.userData.fadeMats)
       foregroundHouses.push({ mats: prop.userData.fadeMats, x: wall.x, y: wall.y });
+    if (prop.userData.chimney) {
+      const c = prop.userData.chimney;
+      smokeSources.push({ x: wx + c.x, y: c.y, z: wz + c.z });
+    }
+  }
+  // festoon lanterns strung along the north rooftops (M5 layering)
+  {
+    const y0 = 3.35, x0 = -(level.w / 2) + 0.6, x1 = level.w / 2 - 0.6;
+    const zRow = -(level.h - 1) / 2 - 0.1;
+    for (let span = 0; span < 3; span++) {
+      const sx = x0 + (x1 - x0) * span / 3, ex = x0 + (x1 - x0) * (span + 1) / 3;
+      const linePts = [];
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16;
+        linePts.push(new THREE.Vector3(sx + (ex - sx) * t,
+          y0 - Math.sin(t * Math.PI) * 0.42, zRow));
+      }
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(linePts),
+        new THREE.LineBasicMaterial({ color: 0x1a1e40 }));
+      levelGroup.add(line);
+      for (let i = 1; i < 8; i++) {
+        const t = i / 8;
+        const bulb = ball(0.055, MAT.lanternGlow, sx + (ex - sx) * t,
+          y0 - Math.sin(t * Math.PI) * 0.42 - 0.09, zRow);
+        bulb.castShadow = false;
+        levelGroup.add(bulb);
+      }
+    }
   }
   // street lamps at two inside corners
   for (const [lx, ly] of [[1, 1], [level.w - 2, level.h - 2]]) {
@@ -703,15 +1104,15 @@ function buildLevel(level) {
     const { wx, wz } = cellToWorld(level, sh.x, sh.y);
     const recess = new THREE.Group();
     const shade = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96),
-      new THREE.MeshBasicMaterial({ color: 0x10163c, transparent: true, opacity: 0.8, depthWrite: false }));
+      new THREE.MeshBasicMaterial({ color: 0x10163c, transparent: true, opacity: 0.8, depthWrite: false, depthTest: false }));
     shade.rotation.x = -Math.PI / 2; shade.position.y = 0.012;
-    shade.renderOrder = 2;
+    shade.renderOrder = 3;
     recess.add(shade);
     const border = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.5, 4),
       new THREE.MeshBasicMaterial({ color: 0x5a6fc0, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }));
     border.rotation.x = -Math.PI / 2; border.rotation.z = Math.PI / 4;
     border.position.y = 0.02;
-    border.renderOrder = 5;
+    border.renderOrder = 6;
     recess.add(border);
     recess.position.set(wx, 0, wz);
     levelGroup.add(recess);
@@ -728,11 +1129,13 @@ function buildLevel(level) {
     bellRoof.position.y = 2.64; bellRoof.rotation.y = Math.PI / 4; bellRoof.castShadow = true;
     frame.add(bellRoof);
     const bell = cyl(0.16, 0.3, 0.44, MAT.brass, 0, 1.92, 0, 14);
+    bellMesh = bell;
     frame.add(bell);
     frame.add(ball(0.07, MAT.iron, 0, 1.66, 0));
     const sign = box(0.62, 0.4, 0.04, mat(0xe7d7ae, 0.9), 0, 1.12, 0.1);
     frame.add(sign);
     frame.position.set(wx + 1.45, 0, wz);
+    bellPos.set(wx + 1.45, 2.0, wz);
     levelGroup.add(frame);
   }
   porter = buildPorter(level.index >= 5);
@@ -749,7 +1152,7 @@ function buildLevel(level) {
     fill.rotation.x = -Math.PI / 2;
     const edge = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.47, 4), MAT.visionEdge.clone());
     edge.rotation.x = -Math.PI / 2; edge.rotation.z = Math.PI / 4;
-    fill.renderOrder = 3; edge.renderOrder = 4;
+    fill.renderOrder = 4; edge.renderOrder = 5;
     tile.add(fill, edge);
     tile.position.y = 0.016;
     tile.visible = false;
@@ -757,13 +1160,70 @@ function buildLevel(level) {
     visionMeshes.push(tile);
   }
   for (let i = 0; i < 4; i++) {
-    const hint = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.38, 24), MAT.stepHint);
+    const hint = new THREE.Mesh(new THREE.RingGeometry(0.27, 0.4, 24), MAT.stepHint);
     hint.rotation.x = -Math.PI / 2;
     hint.position.y = 0.014;
-    hint.renderOrder = 5;
+    hint.renderOrder = 6;
     hint.visible = false;
     levelGroup.add(hint);
     stepHints.push(hint);
+  }
+  // pebble preview (M5 committed-outcome preview): where F will
+  // land, the Manhattan hearing diamond, and a diamond ring on
+  // every watchman who would hear it. Shows where, never whether.
+  pebblePreview = new THREE.Group();
+  {
+    const landing = new THREE.Group();
+    const diamond = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.47, 4),
+      new THREE.MeshBasicMaterial({ color: 0xf3e3b3, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+    diamond.rotation.x = -Math.PI / 2; diamond.rotation.z = Math.PI / 4;
+    diamond.renderOrder = 8;
+    landing.add(diamond);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 1.1, 8),
+      new THREE.MeshBasicMaterial({ color: 0xf3e3b3, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }));
+    beam.position.y = 0.55;
+    beam.renderOrder = 8;
+    landing.add(beam);
+    const stone = ball(0.11, mat(0xb9c2d4, 0.7), 0, 0.32, 0);
+    stone.castShadow = false;
+    landing.add(stone);
+    landing.userData = { diamond, stone };
+    pebblePreview.add(landing);
+    const hearFill = new THREE.Mesh(new THREE.PlaneGeometry(4.24, 4.24),
+      new THREE.MeshBasicMaterial({ color: 0xf3e3b3, transparent: true, opacity: 0.055, depthTest: false, depthWrite: false }));
+    hearFill.rotation.x = -Math.PI / 2; hearFill.rotation.z = Math.PI / 4;
+    hearFill.renderOrder = 2;
+    pebblePreview.add(hearFill);
+    const hearEdgePts = [new THREE.Vector3(3, 0, 0), new THREE.Vector3(0, 0, 3),
+      new THREE.Vector3(-3, 0, 0), new THREE.Vector3(0, 0, -3)];
+    const hearEdge = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(hearEdgePts),
+      new THREE.LineBasicMaterial({ color: 0xf3e3b3, transparent: true, opacity: 0.4, depthTest: false }));
+    hearEdge.renderOrder = 8;
+    pebblePreview.add(hearEdge);
+    const xMark = new THREE.Group();
+    for (const rz of [Math.PI / 4, -Math.PI / 4]) {
+      const bar = box(0.5, 0.03, 0.09,
+        new THREE.MeshBasicMaterial({ color: 0xe85d3a, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false }), 0, 0, 0);
+      bar.rotation.y = rz;
+      bar.castShadow = false;
+      bar.renderOrder = 8;
+      xMark.add(bar);
+    }
+    pebblePreview.add(xMark);
+    const hearers = [];
+    for (let i = 0; i < 4; i++) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 4),
+        new THREE.MeshBasicMaterial({ color: 0xf3e3b3, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2; ring.rotation.z = Math.PI / 4;
+      ring.renderOrder = 8;
+      ring.visible = false;
+      pebblePreview.add(ring);
+      hearers.push(ring);
+    }
+    pebblePreview.userData = { landing, hearFill, hearEdge, xMark, hearers };
+    pebblePreview.visible = false;
+    levelGroup.add(pebblePreview);
   }
   fitCamera(level);
 }
@@ -771,18 +1231,20 @@ function buildLevel(level) {
 let camDist = 14, camTarget = new THREE.Vector3(0, 0, 0);
 function fitCamera(level) {
   const span = Math.max(level.w, level.h * 1.35);
-  camDist = span * 1.14;
+  camDist = span * 1.04;
   camTarget.set(-1.15, 0, -0.2); // shift town right, clear of the log card
   resize();
 }
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h);
+  composer.setSize(w, h);
+  composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   camera.aspect = w / h;
   const portrait = camera.aspect < 1;
   camTarget.x = portrait ? 0 : -1.15;
-  const dist = camDist * (portrait ? 2.15 : camera.aspect < 1.5 ? 1.3 : 1);
-  camera.position.set(0, dist * 1.02, dist * 0.7);
+  const dist = camDist * (portrait ? 2.0 : camera.aspect < 1.5 ? 1.24 : 1);
+  camera.position.set(0, dist * 0.96, dist * 0.76);
   camera.lookAt(camTarget);
   camera.updateProjectionMatrix();
 }
@@ -838,7 +1300,7 @@ function refreshVision(guards) {
     const dim = level.systems.shadow && inShadow(level, x, y);
     const [fill, edge] = visionMeshes[i].children;
     fill.material.color.set(dim ? 0x4a5fc0 : 0xff9a1e);
-    fill.material.opacity = dim ? 0.3 : 0.5;
+    fill.material.opacity = dim ? 0.3 : 0.4;
     edge.material.color.set(dim ? 0x8fa3e8 : 0xffc46b);
     edge.material.opacity = dim ? 0.55 : 0.8;
     visionMeshes[i].visible = true;
@@ -858,6 +1320,39 @@ function refreshStepHints() {
     } else hint.visible = false;
   });
 }
+function refreshPebblePreview(guards) {
+  if (!pebblePreview) return;
+  const u = pebblePreview.userData;
+  const show = screen === 'play' && level.systems.pebbles &&
+    state.pebbles > 0 && state.status === 'sneaking';
+  pebblePreview.visible = !!show;
+  if (!show) return;
+  const toss = pebbleThrow(level, state, state.lastDir, guards);
+  u.hearers.forEach((ring) => { ring.visible = false; });
+  if (!toss) { // house front in the face: crossed marker on that cell
+    const d = DIRS[state.lastDir];
+    const { wx, wz } = cellToWorld(level, state.x + d.dx, state.y + d.dy);
+    u.xMark.position.set(wx, 0.05, wz);
+    u.xMark.visible = true;
+    u.landing.visible = u.hearFill.visible = u.hearEdge.visible = false;
+    return;
+  }
+  u.xMark.visible = false;
+  const { wx, wz } = cellToWorld(level, toss.landing.x, toss.landing.y);
+  u.landing.position.set(wx, 0.045, wz);
+  u.landing.visible = true;
+  u.hearFill.position.set(wx, 0.013, wz);
+  u.hearFill.visible = true;
+  u.hearEdge.position.set(wx, 0.04, wz);
+  u.hearEdge.visible = true;
+  toss.distracted.forEach((gi, i) => {
+    const g = guards[gi];
+    if (!g || !u.hearers[i]) return;
+    const gp = cellToWorld(level, g.x, g.y);
+    u.hearers[i].position.set(gp.wx, 0.05, gp.wz);
+    u.hearers[i].visible = true;
+  });
+}
 function syncFigures(guards) {
   placeFigure(porter, level, state.x, state.y, porterFacing);
   guards.forEach((g, i) => placeFigure(watchmen[i], level, g.x, g.y, g.facing));
@@ -872,6 +1367,7 @@ function syncFigures(guards) {
   gateProp.userData.barsR.rotation.y = open ? -1.4 : -0.85;
   refreshVision(guards);
   refreshStepHints();
+  refreshPebblePreview(guards);
 }
 
 // ---------- HUD / readouts ----------
@@ -915,7 +1411,14 @@ function updateHUD() {
   $('rule-chips').innerHTML = [
     sys.shadow ? 'shadow alcoves hide you'
       : level.index > 7 ? 'shadow sleeps here' : '? shadow alcoves · VII',
-    sys.pebbles ? `pebbles ${'●'.repeat(state.pebbles)}${'○'.repeat(3 - state.pebbles)} · F throws ${DIRS[state.lastDir].name}`
+    sys.pebbles ? (() => {
+        const toss = state.pebbles > 0
+          ? pebbleThrow(level, state, state.lastDir, guardsOf(level, state)) : null;
+        const outcome = state.pebbles === 0 ? 'pouch empty'
+          : !toss ? 'house front — no throw'
+          : `${Math.abs(toss.landing.x - state.x) + Math.abs(toss.landing.y - state.y)} ${DIRS[state.lastDir].name}, ${toss.distracted.length ? toss.distracted.length + ' will hear' : 'none will hear'}`;
+        return `pebbles ${'●'.repeat(state.pebbles)}${'○'.repeat(3 - state.pebbles)} · F ${outcome}`;
+      })()
       : level.index > 8 ? 'pebbles sleep here' : '? thrown pebbles · VIII',
     sys.bell ? (bellIn === 1 ? 'bell tolls this move' : `bell in ${bellIn} moves`)
       : level.index > 9 ? 'bell sleeps here' : '? curfew bell · IX',
@@ -997,6 +1500,7 @@ function act(action) {
     return false;
   }
   state = result.state;
+  if (pebblePreview) pebblePreview.visible = false;
   if (DIRS[action]) porterFacing = action;
   const fromGuards = guardsOf(level, before);
   const toGuards = guardsOf(level, state);
@@ -1004,6 +1508,14 @@ function act(action) {
   const toPorter = cellToWorld(level, state.x, state.y);
   const guardFrom = watchmen.map((w) => ({ x: w.position.x, z: w.position.z, rot: w.rotation.y }));
   if (action === WAIT) sfx.wait(); else if (action === THROW) sfx.pebble(); else sfx.step();
+  // the pebble itself arcs to its landing cell (M5 motion)
+  let flyingPebble = null;
+  const throwEvent = result.events.find((e) => e.type === 'throw');
+  if (throwEvent) {
+    flyingPebble = ball(0.085, mat(0xb9c2d4, 0.7));
+    flyingPebble.castShadow = false;
+    levelGroup.add(flyingPebble);
+  }
   addTween(0.3, (k) => {
     const e = easeOut(k);
     const from = cellToWorld(level, fromPorter.x, fromPorter.y);
@@ -1016,6 +1528,14 @@ function act(action) {
     const swing = Math.sin(k * Math.PI * 2) * 0.16;
     porter.userData.bootL.position.z = 0.03 + swing;
     porter.userData.bootR.position.z = 0.03 - swing;
+    if (flyingPebble && throwEvent) {
+      const from = cellToWorld(level, fromPorter.x, fromPorter.y);
+      const to = cellToWorld(level, throwEvent.landing.x, throwEvent.landing.y);
+      flyingPebble.position.set(
+        from.wx + (to.wx - from.wx) * e,
+        0.85 + Math.sin(k * Math.PI) * 0.85 - k * 0.7,
+        from.wz + (to.wz - from.wz) * e);
+    }
     toGuards.forEach((g, i) => {
       const dest = cellToWorld(level, g.x, g.y);
       watchmen[i].position.set(
@@ -1027,6 +1547,7 @@ function act(action) {
       watchmen[i].userData.bootR.position.z = 0.04 - swing;
     });
   }, () => {
+    if (flyingPebble) { levelGroup.remove(flyingPebble); flyingPebble = null; }
     porter.userData.body.scale.y = 1;
     porter.userData.bootL.position.z = porter.userData.bootR.position.z = 0.03;
     watchmen.forEach((w) => { w.userData.bootL.position.z = w.userData.bootR.position.z = 0.04; });
@@ -1044,15 +1565,39 @@ function afterMove(events) {
       sfx.delivered();
       const door = level.doors[e.door];
       floater('Parcel delivered', door.x, door.y);
-      if (e.left === 0) showBanner('Now the gate');
+      const dp = cellToWorld(level, door.x, door.y);
+      spawnBurst(dp.wx, 1.0, dp.wz, 0xf0c98a, 22, 1.15, 0.95, 0.24, -0.5);
+      if (e.left === 0) {
+        showBanner('Now the gate');
+        const gp = cellToWorld(level, level.gate.x, level.gate.y);
+        spawnBurst(gp.wx, 1.6, gp.wz, 0xfff3d6, 26, 1.4, 1.1, 0.26, -0.4);
+      }
     }
     if (e.type === 'throw') {
       floater(e.distracted.length ? 'Heard that' : 'Clatter', e.landing.x, e.landing.y);
+      const lp = cellToWorld(level, e.landing.x, e.landing.y);
+      spawnBurst(lp.wx, 0.18, lp.wz, 0xb9c2d4, 10, 0.55, 0.55, 0.16, -1.4);
     }
-    if (e.type === 'bell') { sfx.bell(); showBanner('The bell tolls — they halt', 1400); }
+    if (e.type === 'bell') {
+      sfx.bell(); showBanner('The bell tolls — they halt', 1400);
+      if (bellMesh) addTween(1.3, (k) => {
+        bellMesh.rotation.z = Math.sin(k * Math.PI * 5) * 0.38 * (1 - k);
+      }, () => { bellMesh.rotation.z = 0; });
+      bellRing.position.copy(bellPos);
+      bellRing.visible = true;
+      addTween(1.25, (k) => {
+        const r = 0.6 + easeOut(k) * 7.5;
+        bellRing.scale.set(r, r, 1);
+        bellRing.material.opacity = (settings.flash ? 0.18 : 0.42) * (1 - k);
+      }, () => { bellRing.visible = false; });
+    }
     if (e.type === 'caught') {
       sfx.caught();
       trauma = Math.min(1, trauma + 0.75);
+      const cp = cellToWorld(level, state.x, state.y);
+      spawnBurst(cp.wx, 1.1, cp.wz, 0xff9a5c, 26, 1.5, 0.9, 0.26, -0.7);
+      document.body.classList.add('caught-flash');
+      setTimeout(() => document.body.classList.remove('caught-flash'), 950);
       floater('Caught!', state.x, state.y, true);
       showBanner('Caught in the lantern light', 1800);
       scheduleEndcard();
@@ -1064,6 +1609,9 @@ function afterMove(events) {
     }
     if (e.type === 'home') {
       sfx.home();
+      const hp = cellToWorld(level, state.x, state.y);
+      spawnBurst(hp.wx, 1.5, hp.wz, 0xf0c98a, 34, 1.7, 1.25, 0.28, -0.45);
+      spawnBurst(hp.wx, 1.9, hp.wz, 0x8fc2ff, 18, 1.3, 1.1, 0.22, -0.4);
       floater('Rank ' + e.rank, state.x, state.y);
       showBanner('Home before the bell', 1800);
       const prev = progress.best[level.index];
@@ -1291,7 +1839,11 @@ let lastTime = performance.now();
 let elapsed = 0;
 function animate(now) {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  const rawDt = (now - lastTime) / 1000;
+  const dt = Math.min(0.34, rawDt);
+  frameEma = frameEma * 0.92 + Math.min(rawDt, 0.5) * 0.08;
+  realElapsed += rawDt;
+  if (bloomEnabled && realElapsed > 1.5 && frameEma > 0.045) bloomEnabled = false;
   lastTime = now;
   elapsed += dt;
   // tweens
@@ -1355,11 +1907,11 @@ function animate(now) {
       ...(screen === 'menu' ? guardsAt(level, ambientPhase) : guardsOf(level, state))];
     const fade = (entry, target) => {
       for (const m of entry.mats)
-        m.opacity += (target - m.opacity) * Math.min(1, dt * 10);
+        m.opacity += (target - m.opacity) * Math.min(1, dt * 14);
     };
     for (const aw of stallAwnings) {
       const hidden = figures.some((f) => f.y === aw.y - 1 && Math.abs(f.x - aw.x) <= 1);
-      fade(aw, hidden ? 0.16 : 1);
+      fade(aw, hidden ? 0.1 : 1);
     }
     for (const fh of foregroundHouses) {
       const hidden = figures.some((f) => f.y === fh.y - 1 && Math.abs(f.x - fh.x) <= 1);
@@ -1367,9 +1919,48 @@ function animate(now) {
       // that cell's ground marker is always visible
       const keyCell = [level.gate, ...level.doors].some(
         (c) => c.y === fh.y - 1 && Math.abs(c.x - fh.x) <= 0);
-      fade(fh, hidden ? 0.18 : keyCell ? 0.42 : 1);
+      fade(fh, hidden ? 0.12 : keyCell ? 0.42 : 1);
     }
   }
+  // pebble preview pulse: landing diamond breathes, stone bobs
+  if (pebblePreview && pebblePreview.visible) {
+    const u = pebblePreview.userData;
+    const pulse = 1 + Math.sin(elapsed * 4.2) * 0.1;
+    u.landing.userData.diamond.scale.set(pulse, pulse, 1);
+    u.landing.userData.stone.position.y = 0.32 + Math.sin(elapsed * 4.2) * 0.06;
+    u.hearers.forEach((ring, i) => {
+      if (ring.visible) {
+        const hp2 = 1 + Math.sin(elapsed * 5 + i) * 0.09;
+        ring.scale.set(hp2, hp2, 1);
+      }
+    });
+  }
+  // particle bursts
+  for (const pt of particlePool) {
+    if (pt.life <= 0) continue;
+    pt.life -= dt;
+    if (pt.life <= 0) { pt.sprite.visible = false; pt.sprite.material.opacity = 0; continue; }
+    pt.vel.y += pt.grav * dt;
+    pt.sprite.position.addScaledVector(pt.vel, dt);
+    const k = pt.life / pt.maxLife;
+    pt.sprite.material.opacity = (settings.flash ? 0.5 : 0.9) * k;
+    const sc = pt.size * (1.6 - k * 0.6);
+    pt.sprite.scale.set(sc, sc, 1);
+  }
+  // chimney smoke drifting over the rooftops
+  smokePuffs.forEach((puff, i) => {
+    if (!smokeSources.length) { puff.sprite.visible = false; return; }
+    const src = smokeSources[puff.src % smokeSources.length];
+    const t = (elapsed * 0.14 + puff.phase) % 1;
+    puff.sprite.visible = true;
+    puff.sprite.position.set(src.x + t * 1.1, src.y + t * 1.9, src.z + Math.sin(t * 5 + i) * 0.14);
+    const sc = 0.4 + t * 1.05;
+    puff.sprite.scale.set(sc, sc * 0.72, 1);
+    puff.sprite.material.opacity = 0.075 * Math.sin(t * Math.PI);
+  });
+  motes.rotation.y = elapsed * 0.014;
+  motes.position.y = Math.sin(elapsed * 0.4) * 0.12;
+  bloomPass.strength = settings.flash ? 0.16 : 0.38;
   mistBanks.forEach((mist, i) => {
     mist.position.x += dt * (0.22 + i * 0.03);
     if (mist.position.x > 18) mist.position.x = -18;
@@ -1393,7 +1984,7 @@ function animate(now) {
     camera.position.y += (Math.random() * 2 - 1) * shakeAmp * 0.7;
   }
   camera.lookAt(camTarget);
-  renderer.render(scene, camera);
+  if (bloomEnabled) composer.render(); else renderer.render(scene, camera);
   camera.position.copy(baseCamPos);
 }
 
@@ -1430,6 +2021,8 @@ window.__curfew = {
     lastDir: state.lastDir,
     systems: { ...level.systems },
     bellIn: bellCountdown(level, state),
+    pebblePreview: (level.systems.pebbles && state.pebbles > 0 && state.status === 'sneaking')
+      ? pebbleThrow(level, state, state.lastDir, guardsOf(level, state)) : null,
     animating: tweens.length > 0,
   }),
 };
