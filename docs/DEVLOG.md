@@ -1,5 +1,17 @@
 # Devlog — Curfew in the Old Town
 
+## v0.5.1 — M6 readability fixes (2027-01-01)
+
+- The M5 playtest's readability queue, closed before the
+  release gate: a door cell is now a filled amber square with
+  a thick border and its parcel floats centred over the cell;
+  lantern-vision tiles have brighter, thicker edges so
+  adjacency reads at a glance; west and east side houses fade
+  like the south row when a figure walks the column behind
+  them; the pebble landing marker is a filled diamond inside
+  a stronger hearing outline. No rules changed — pars, patrols
+  and ranks are exactly the v0.5.0 build's.
+
 ## v0.5.0 — M5: PEAK graphics + menu max-out (2027-01-01)
 
 - Readability queue from the M4 playtest closed: the porter
