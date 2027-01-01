@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.4.0 — headless render check.
+// Curfew in the Old Town v0.5.0 — headless render check.
 // Serves the game locally, drives it through the public keyboard
 // input and the __curfew hook, and captures menu / street / mid /
 // caught / win / portrait / wide screenshots for the eye-check.
@@ -28,7 +28,7 @@ let failed = 0;
   await goto();
   let st = await page.evaluate(() => window.__curfew.state());
   check('menu over live old town', st.screen === 'menu', st.screen);
-  check('version hook 0.4.0', await page.evaluate(() => window.__curfew.version) === '0.4.0');
+  check('version hook 0.5.0', await page.evaluate(() => window.__curfew.version) === '0.5.0');
   check('notice board lists 12 streets',
     await page.evaluate(() => document.querySelectorAll('.street-entry').length) === 12);
   check('no sealed entries at M4', await page.evaluate(() =>
@@ -74,7 +74,9 @@ let failed = 0;
   st = await page.evaluate(() => window.__curfew.state());
   check('Shift+R twice restarts', st.moves === 0 && st.status === 'sneaking');
   await pressLine(page, 'EEEEEES.SSSWWWWWW');
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(180);
+  await shot(path.join(SHOTS, 'motion-home.png')); // burst + banner mid-flight
+  await page.waitForTimeout(1400);
   st = await page.evaluate(() => window.__curfew.state());
   check('street I home at par, rank S',
     st.status === 'home' && st.rank === 'S' && st.moves === 17, JSON.stringify(st));
@@ -134,6 +136,15 @@ let failed = 0;
   await page.waitForTimeout(500);
   st = await page.evaluate(() => window.__curfew.state());
   check('street VIII pebbles awake', st.roman === 'VIII' && st.systems.pebbles && st.pebbles === 3);
+  check('pebble preview shows landing + hearers (M5)',
+    st.pebblePreview && st.pebblePreview.landing &&
+    Array.isArray(st.pebblePreview.distracted), JSON.stringify(st.pebblePreview));
+  check('pebble chip previews outcome', await page.evaluate(() =>
+    /will hear|house front/.test(document.getElementById('rule-chips').textContent)));
+  check('legend names porter + pebble preview', await page.evaluate(() =>
+    document.getElementById('legend').textContent.includes('porter') &&
+    document.getElementById('legend').textContent.includes('pebble lands')));
+  await shot(path.join(SHOTS, 'street8-preview.png'));
   await page.keyboard.press('KeyF');
   await settle(page);
   st = await page.evaluate(() => window.__curfew.state());
@@ -156,6 +167,9 @@ let failed = 0;
 }
 {
   const { page, errors, goto, shot, close } = await launchGame({ width: 1280, height: 720 });
+  await goto();
+  await page.waitForTimeout(700);
+  await shot(path.join(SHOTS, 'menu-1280.png'));
   await goto('?level=12');
   await page.waitForTimeout(600);
   const st = await page.evaluate(() => window.__curfew.state());

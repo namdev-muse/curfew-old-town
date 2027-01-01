@@ -117,10 +117,28 @@ export async function launchGame({ width = 1280, height = 720 } = {}) {
     route.fulfill({ path: threePath, contentType: 'text/javascript' }));
   await page.route(ROOM_URL, (route) =>
     route.fulfill({ path: roomPath, contentType: 'text/javascript' }));
+  // M5: postprocessing addons (bloom) — same local-fulfil trick,
+  // fetched via curl into a tmp cache keyed by addon path.
+  await page.route('https://unpkg.com/three@0.160.0/examples/jsm/**', async (route) => {
+    const url = route.request().url();
+    const rel = url.split('/examples/jsm/')[1].split('?')[0];
+    const cache = path.join(os.tmpdir(), 'curfew-addon-' + rel.replaceAll('/', '-'));
+    try {
+      if (!fs.existsSync(cache) || fs.statSync(cache).size < 200) {
+        await new Promise((resolve, reject) => {
+          execFile('curl', ['-s', '-o', cache, url],
+            (err) => (err ? reject(err) : resolve()));
+        });
+      }
+      await route.fulfill({ path: cache, contentType: 'text/javascript' });
+    } catch (err) {
+      await route.abort();
+    }
+  });
   const base = `http://127.0.0.1:${port}/`;
   async function goto(query = '') {
     await page.goto(base + query, { waitUntil: 'load', timeout: 60000 });
-    await page.waitForFunction(() => window.__curfew, null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__curfew, null, { timeout: 90000 });
     await page.waitForTimeout(900);
   }
   async function shot(file) {
