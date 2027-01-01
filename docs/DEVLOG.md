@@ -1,5 +1,36 @@
 # Devlog — Curfew in the Old Town
 
+## v0.3.0 — M3 twelve streets + readability cutaway (2027-01-01)
+
+The full twelve streets are open: VII The Shadowed Arcade
+(par 35, rest beat, alcove geometry), VIII The Gravel Court
+(par 38, gate in the south-east corner), IX Six Beats to the
+Bell (par 40), X Arcade and Gravel (par 46, four parcels),
+XI The Tolling Arcade (par 44, breath before the climax),
+XII The Last Round Before Dawn (par 51, five parcels, four
+watchmen). Sawtooth pacing across the whole board; every
+street solver-certified (solver at par rank S, greedy
+straight-to-door fails on all twelve, random 0/2000,
+wait-forever spent). The shadow/pebble/bell systems stay
+sealed as "?" chips — their geometry is in the maps so M4
+can unseal them street by street with ablation evidence.
+
+Readability fixes from the M2 live playtest (FUN GO,
+readability NO-GO): the south row is now a low dollhouse
+cutaway that fades when a figure walks behind it, stall
+canopies and counters fade the same way, a faint plumb-line
+links each figure's cell ring to its shoulders, lantern-lit
+cobbles render through occlusion, shadow alcoves are flush
+dark cobbles with an indigo border (not furniture), the gate
+cell gets a square marker like the doors, the camera sits
+steeper, and caught wording now names who moved into whom
+("he patrolled right beside you" vs "you stepped right
+beside the watchman").
+
+Baseline visual scorecard logged in the sprint milestone
+notes; named categories below the PEAK bar get their fix
+pass at M5.
+
 ## v0.2.0 — M2 six streets (2027-01-01)
 
 Streets IV–VI open on the notice board, sawtooth-paced: IV
