@@ -1,5 +1,41 @@
 # Devlog — Curfew in the Old Town
 
+## v0.5.0 — M5: PEAK graphics + menu max-out (2027-01-01)
+
+- Readability queue from the M4 playtest closed: the porter
+  wears a vermilion + cream double ring (never a door's amber),
+  watchman facing chevrons are bigger with a dark underlay so
+  they read on amber tiles, stalls fade whole (goods, posts,
+  sign, lamp) and faster in the occlusion cutaway, shadow
+  alcoves render through stall roofs, and step hints are
+  bolder.
+- Pebble preview: a cream diamond marks where **F** will land,
+  the Manhattan hearing diamond shows its reach, diamond rings
+  mark every watchman who would hear it, a crossed marker
+  shows a house-front denial, and the rule chip says the
+  outcome in words ("3 east, 1 will hear"). The thrown pebble
+  arcs to its landing cell.
+- Materials: procedural canvas textures with bump — wet
+  speckled cobbles, slate shingles, timber grain, stone
+  blocks, door planks, seamed awning canvas. Houses gain
+  plinths, corner posts, window frames, shutters, flower
+  boxes and capped chimneys (with drifting smoke);
+  stalls gain fruit/jars/cloth/bread by character, scalloped
+  valances, signs and stall lanterns; doors gain steps,
+  plaques and wreaths; the gate gains pennants and a keystone.
+- Light and world: selective bloom (lantern glass and lit
+  windows only), lantern halo sprites, gradient sky dome,
+  cratered moon, a second spire, festoon lanterns along the
+  north rooftops, dust motes, delivery/caught/
+  home particle bursts, a swinging bell with an expanding
+  toll ring, and a caught vignette.
+- Notice board max-out: timber frame with brass pins, title
+  ornament rule, roman-numeral seals, lantern-pulse play
+  button; HUD move count sits in an indigo moon seal, parcel
+  pips carry parcel bands, rule chips carry system dots, and
+  the banner is a parchment ribbon. Legend now names the
+  porter, shadow alcoves and the pebble preview.
+
 ## v0.3.0 — M3 twelve streets + readability cutaway (2027-01-01)
 
 The full twelve streets are open: VII The Shadowed Arcade
