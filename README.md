@@ -39,7 +39,10 @@ fixed patrol loop.
 | I | The First Round | 1 | 1 | 17 | 21 |
 | II | Two Doors, Two Lanterns | 2 | 2 | 20 | 24 |
 | III | The Market Cross | 3 | 2 | 28 | 32 |
-| IV–XII | Sealed by curfew | — | — | — | — |
+| IV | Under the Eaves | 2 | 1 | 21 | 25 |
+| V | The Cooper's Yard | 3 | 3 | 29 | 33 |
+| VI | The Bell Yard | 3 | 3 | 37 | 41 |
+| VII–XII | Sealed by curfew | — | — | — | — |
 
 Every street is solver-certified: an exact BFS over porter cell,
 delivered parcels and patrol phase proves par, the solver line
@@ -47,7 +50,10 @@ clears at rank S, a greedy straight-to-the-door porter is caught
 on every street, random legal stepping wins 0 of 2000 seeded
 trials per street, and waiting forever never wins.
 
-Sealed for later streets, visible as "?" chips in the log:
+The seeds are already in the world: shadow recesses under the
+eaves on IV, a tied pebble pouch on the porter's belt from V,
+and the silent bell frame over VI. Sealed for later streets,
+visible as "?" chips in the log:
 **shadow alcoves** (VII — unseen inside the lantern throw),
 **thrown pebbles** (VIII — turn a watchman's head), and the
 **curfew bell** (IX — every sixth beat the patrols halt).

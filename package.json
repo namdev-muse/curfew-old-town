@@ -1,6 +1,6 @@
 {
   "name": "curfew-old-town",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Curfew in the Old Town — a 3D moonlit stealth puzzle. Step the night porter through the old town, deliver every parcel, and stay out of the watchmen's lantern light.",

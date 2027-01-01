@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.1.0 — 3D moonlit stealth puzzle.
+// Curfew in the Old Town v0.2.0 — 3D moonlit stealth puzzle.
 // Step the night porter one cobble at a time, deliver every parcel
 // to its marked door, reach the town gate, and stay out of the
 // watchmen's lantern light. Three.js 0.160.0 via unpkg import map;
@@ -8,7 +8,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   VERSION, LEVELS, SEALED_STREETS, DIRS, DIR_ORDER, WAIT,
   initialState, step, guardsAt, visionCells, legalActions,
-} from './physics.js?v=0.1.0';
+} from './physics.js?v=0.2.0';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -323,7 +323,19 @@ function buildLantern(scale = 1) {
   return g;
 }
 
-function buildPorter() {
+
+// A ground ring marking exactly which cobble a figure stands on.
+// depthTest off + high renderOrder: it stays readable even when a
+// market stall hides the figure itself (M1 playtest caveat).
+function cellRing(color) {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.46, 32),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.03;
+  ring.renderOrder = 6;
+  return ring;
+}
+function buildPorter(withPouch) {
   const g = new THREE.Group();
   const body = new THREE.Group();
   g.add(body);
@@ -363,6 +375,15 @@ function buildPorter() {
   const light = new THREE.PointLight(0xf5a83e, 5.5, 5.2, 1.8);
   light.position.copy(lantern.position);
   body.add(light);
+  if (withPouch) {
+    // pebble pouch at the belt — tied shut until street VIII (M4)
+    const pouch = ball(0.13, mat(0x7a5c38, 0.95), -0.3, 0.52, 0.14);
+    pouch.scale.y = 1.15;
+    body.add(pouch);
+    body.add(cyl(0.07, 0.09, 0.07, MAT.timberDark, -0.3, 0.66, 0.14, 10));
+    body.add(ball(0.045, mat(0x9aa3b5, 0.9), -0.3, 0.72, 0.14)); // one pebble peeking
+  }
+  g.add(cellRing(0xf3e3b3)); // cream ring: the porter's cobble
   const bootL = box(0.13, 0.09, 0.24, MAT.timberDark, -0.13, 0.045, 0.03);
   const bootR = box(0.13, 0.09, 0.24, MAT.timberDark, 0.13, 0.045, 0.03);
   g.add(bootL, bootR);
@@ -402,6 +423,7 @@ function buildWatchman() {
   const arm = cyl(0.06, 0.07, 0.5, MAT.watchCoat, 0.3, 0.95, 0.14, 10);
   arm.rotation.z = -0.55; arm.rotation.x = -0.45;
   body.add(arm);
+  g.add(cellRing(0x9fb4e8)); // silver ring: the watchman's cobble
   const bootL = box(0.14, 0.1, 0.27, MAT.iron, -0.14, 0.05, 0.04);
   const bootR = box(0.14, 0.1, 0.27, MAT.iron, 0.14, 0.05, 0.04);
   g.add(bootL, bootR);
@@ -418,6 +440,7 @@ let gateProp = null;
 let visionMeshes = [];
 let stepHints = [];
 let lampLights = [];
+let stallAwnings = [];
 
 function cellToWorld(level, x, y) {
   return { wx: x - (level.w - 1) / 2, wz: y - (level.h - 1) / 2 };
@@ -471,11 +494,13 @@ function buildStall(x, y) {
     g.add(cyl(0.035, 0.035, 0.95, MAT.timber, sx, 0.48, sz, 8));
   }
   const awningMat = new THREE.MeshStandardMaterial({
-    map: awningTex(v > 0.5 ? '#8a4638' : '#33507a', '#e7d7ae'), roughness: 0.9, side: THREE.DoubleSide });
+    map: awningTex(v > 0.5 ? '#8a4638' : '#33507a', '#e7d7ae'), roughness: 0.9, side: THREE.DoubleSide,
+    transparent: true });
   awningMat.envMapIntensity = 0.3;
   const awning = box(1.02, 0.045, 0.92, awningMat, 0, 1.0, 0);
   awning.rotation.x = 0.22;
   g.add(awning);
+  g.userData.awningMat = awningMat;
   // wares: crates, sacks, barrels
   g.add(box(0.3, 0.26, 0.3, MAT.parcel, -0.22, 0.7, 0.08));
   g.add(ball(0.17, mat(0x8a7a52, 0.95), 0.2, 0.68, -0.05));
@@ -509,6 +534,11 @@ function buildDoorProp() {
   parcel.position.set(0, 0.84, 0.1);
   parcel.scale.setScalar(1.18);
   g.add(parcel);
+  const cellMark = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 4),
+    new THREE.MeshBasicMaterial({ color: 0xe8b64c, transparent: true, opacity: 0.85, depthWrite: false }));
+  cellMark.rotation.x = -Math.PI / 2; cellMark.rotation.z = Math.PI / 4;
+  cellMark.position.y = 0.018;
+  g.add(cellMark);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.44, 28), MAT.doorRing);
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.021;
   g.add(ring);
@@ -568,7 +598,7 @@ function buildLevel(level) {
   }
   levelGroup = new THREE.Group();
   scene.add(levelGroup);
-  doorProps = []; watchmen = []; visionMeshes = []; stepHints = []; lampLights = [];
+  doorProps = []; watchmen = []; visionMeshes = []; stepHints = []; lampLights = []; stallAwnings = [];
 
   const slab = box(level.w + 0.7, 0.34, level.h + 0.7, MAT.slabSide, 0, -0.18, 0);
   slab.castShadow = false;
@@ -589,6 +619,7 @@ function buildLevel(level) {
     const prop = border ? buildHouse(level, wall.x, wall.y) : buildStall(wall.x, wall.y);
     prop.position.set(wx, 0, wz);
     levelGroup.add(prop);
+    if (!border) stallAwnings.push({ mat: prop.userData.awningMat, x: wall.x, y: wall.y });
   }
   // street lamps at two inside corners
   for (const [lx, ly] of [[1, 1], [level.w - 2, level.h - 2]]) {
@@ -612,7 +643,43 @@ function buildLevel(level) {
     gateProp.position.set(wx, 0, wz);
     levelGroup.add(gateProp);
   }
-  porter = buildPorter();
+  // shadow alcoves (street IV seed): dark recesses under eaves,
+  // inert until VII — drawn so the eye learns them early
+  for (const sh of level.shadows) {
+    const { wx, wz } = cellToWorld(level, sh.x, sh.y);
+    const recess = new THREE.Group();
+    const shade = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.94),
+      new THREE.MeshBasicMaterial({ color: 0x0a0d26, transparent: true, opacity: 0.72, depthWrite: false }));
+    shade.rotation.x = -Math.PI / 2; shade.position.y = 0.012;
+    recess.add(shade);
+    const eave = box(1.0, 0.05, 0.42, MAT.slate, 0, 1.06, -0.3);
+    eave.rotation.x = 0.34;
+    recess.add(eave);
+    recess.add(box(0.07, 1.0, 0.07, MAT.timber, -0.44, 0.5, -0.44));
+    recess.add(box(0.07, 1.0, 0.07, MAT.timber, 0.44, 0.5, -0.44));
+    recess.position.set(wx, 0, wz);
+    levelGroup.add(recess);
+  }
+  if (level.seed === 'bell') {
+    // curfew bell frame east of the yard wall (street VI
+    // seed): dressed and signed, silent until IX
+    const { wx, wz } = cellToWorld(level, level.w - 1, 4);
+    const frame = new THREE.Group();
+    frame.add(box(0.12, 2.3, 0.12, MAT.timber, -0.42, 1.15, 0));
+    frame.add(box(0.12, 2.3, 0.12, MAT.timber, 0.42, 1.15, 0));
+    frame.add(box(1.1, 0.14, 0.16, MAT.timberDark, 0, 2.32, 0));
+    const bellRoof = new THREE.Mesh(new THREE.ConeGeometry(0.78, 0.5, 4), MAT.slate);
+    bellRoof.position.y = 2.64; bellRoof.rotation.y = Math.PI / 4; bellRoof.castShadow = true;
+    frame.add(bellRoof);
+    const bell = cyl(0.16, 0.3, 0.44, MAT.brass, 0, 1.92, 0, 14);
+    frame.add(bell);
+    frame.add(ball(0.07, MAT.iron, 0, 1.66, 0));
+    const sign = box(0.62, 0.4, 0.04, mat(0xe7d7ae, 0.9), 0, 1.12, 0.1);
+    frame.add(sign);
+    frame.position.set(wx + 1.45, 0, wz);
+    levelGroup.add(frame);
+  }
+  porter = buildPorter(level.index >= 5);
   levelGroup.add(porter);
   for (let i = 0; i < level.guards.length; i++) {
     const w = buildWatchman();
@@ -1177,6 +1244,17 @@ function animate(now) {
     prop.userData.ring.scale.set(s, s, 1);
   });
   MAT.vision.opacity = (settings.flash ? 0.4 : 0.4 + Math.sin(elapsed * 3.4) * 0.08);
+  // fade a stall awning when a figure stands behind it (north
+  // side, away from camera) so exact cells stay readable
+  if (stallAwnings.length) {
+    const figures = [{ x: state.x, y: state.y },
+      ...guardsAt(level, screen === 'menu' ? ambientPhase : state.moves)];
+    for (const aw of stallAwnings) {
+      const hidden = figures.some((f) => f.y === aw.y - 1 && Math.abs(f.x - aw.x) <= 1);
+      const target = hidden ? 0.32 : 1;
+      aw.mat.opacity += (target - aw.mat.opacity) * Math.min(1, dt * 10);
+    }
+  }
   mistBanks.forEach((mist, i) => {
     mist.position.x += dt * (0.22 + i * 0.03);
     if (mist.position.x > 18) mist.position.x = -18;

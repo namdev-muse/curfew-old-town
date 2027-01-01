@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.1.0 — pure simulation.
+// Curfew in the Old Town v0.2.0 — pure simulation.
 // No DOM, no rendering, no randomness: the street grid, watchman
 // patrols, lantern vision, parcels, ranks and the exact solver
 // live here so the smoke and bot harnesses can certify every
@@ -17,7 +17,7 @@
 // inside the budget (par+4). There is no oracle: lantern cells
 // show where the watchmen can see, never where you should step.
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 export const DIRS = {
   N: { dx: 0, dy: -1, name: 'north' },
@@ -171,11 +171,71 @@ const STREET_DEFS = [
     ],
     par: 28, budget: 32,
   },
+  {
+    roman: 'IV', name: 'Under the Eaves', sub: 'A quieter round — dark recesses line the lane',
+    hint: 'The eaves throw deep shade here, but shade hides no one yet — it wakes on street VII. Cross behind him as before.',
+    seed: 'shadow',
+    map: [
+      '###########',
+      '#P...s...D#',
+      '#....##...#',
+      '#.........#',
+      '#..##..s..#',
+      '#G......D.#',
+      '###########',
+    ],
+    guards: [{ patrol: laneEW(3, 2, 8), offset: 9 }],
+    par: 21, budget: 25,
+  },
+  {
+    roman: 'V', name: 'The Cooper\'s Yard', sub: 'Three rounds cross — and a pouch of pebbles, still tied',
+    hint: 'Three lanterns tonight. Your pebble pouch stays tied until street VIII — timing alone must carry you.',
+    seed: 'pebble',
+    map: [
+      '#############',
+      '#P....D.....#',
+      '#...##....D.#',
+      '#...........#',
+      '#..##....##.#',
+      '#...........#',
+      '#D....##....#',
+      '#G..........#',
+      '#############',
+    ],
+    guards: [
+      { patrol: laneEW(3, 2, 10), offset: 9 },
+      { patrol: laneNS(11, 2, 5), offset: 0 },
+      { patrol: laneEW(5, 3, 8), offset: 0 },
+    ],
+    par: 29, budget: 33,
+  },
+  {
+    roman: 'VI', name: 'The Bell Yard', sub: 'Under the curfew bell, every lane is watched',
+    hint: 'The bell above the yard is silent until street IX. Two lanes and the yard round — pick your beats.',
+    seed: 'bell',
+    map: [
+      '#############',
+      '#P.........D#',
+      '#..##....##.#',
+      '#...........#',
+      '#.##..D..##.#',
+      '#...........#',
+      '#....##.....#',
+      '#G....D.....#',
+      '#############',
+    ],
+    guards: [
+      { patrol: laneEW(3, 2, 10), offset: 0 },
+      { patrol: laneEW(5, 3, 11), offset: 0 },
+      { patrol: laneNS(6, 1, 5), offset: 7 },
+    ],
+    par: 37, budget: 41,
+  },
 ];
 
 export const LEVELS = STREET_DEFS.map((def, i) => ({
   index: i + 1,
-  roman: def.roman, name: def.name, sub: def.sub, hint: def.hint,
+  roman: def.roman, name: def.name, sub: def.sub, hint: def.hint, seed: def.seed || null,
   ...parseMap(def.map),
   map: def.map,
   guards: def.guards.map((g) => ({
@@ -186,9 +246,9 @@ export const LEVELS = STREET_DEFS.map((def, i) => ({
   systems: { ...SYSTEMS },
 }));
 
-// Streets IV–XII are sealed in the notice board until later
-// milestones build them (M2: IV–VI, M3: VII–XII).
-export const SEALED_STREETS = ['IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+// Streets VII–XII are sealed in the notice board until later
+// milestones build them (M3: VII–XII, systems unsealed at M4).
+export const SEALED_STREETS = ['VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
 export function isWall(level, x, y) {
   if (x < 0 || y < 0 || x >= level.w || y >= level.h) return true;
