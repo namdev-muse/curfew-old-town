@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.5.0 — pure simulation.
+// Curfew in the Old Town v0.5.1 — pure simulation.
 // No DOM, no rendering, no randomness: the street grid, watchman
 // patrols, lantern vision, parcels, ranks and the exact solver
 // live here so the smoke and bot harnesses can certify every
@@ -17,7 +17,7 @@
 // inside the budget (par+4). There is no oracle: lantern cells
 // show where the watchmen can see, never where you should step.
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.5.1';
 
 export const DIRS = {
   N: { dx: 0, dy: -1, name: 'north' },

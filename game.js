@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.5.0 — 3D moonlit stealth puzzle.
+// Curfew in the Old Town v0.5.1 — 3D moonlit stealth puzzle.
 // Step the night porter one cobble at a time, deliver every parcel
 // to its marked door, reach the town gate, and stay out of the
 // watchmen's lantern light. Three.js 0.160.0 via unpkg import map;
@@ -13,7 +13,7 @@ import {
   VERSION, LEVELS, SEALED_STREETS, DIRS, DIR_ORDER, WAIT, THROW,
   initialState, step, guardsAt, guardsOf, visionCells, legalActions,
   inShadow, bellCountdown, pebbleThrow,
-} from './physics.js?v=0.5.0';
+} from './physics.js?v=0.5.1';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -717,8 +717,11 @@ function buildHouse(level, x, y) {
   // row behind them, so the south cobbles and gate cell are
   // never hidden. Materials are cloned so fading is per-house.
   const fadeMats = [];
+  // M6 readability: west/east side houses fade like the south
+  // row when a figure walks the column behind them.
+  const onSide = (x === 0 || x === level.w - 1) && !onNorth;
   const own = (m) => {
-    if (!onSouth) return m;
+    if (!onSouth && !onSide) return m;
     const c = m.clone(); c.transparent = true; fadeMats.push(c); return c;
   };
   const hgt = onSouth ? 0.6 + v * 0.22 : onNorth ? 2.1 + v * 0.9 : 1.5 + v * 0.8;
@@ -742,8 +745,8 @@ function buildHouse(level, x, y) {
   roof.castShadow = true; roof.receiveShadow = true;
   g.add(roof);
   if (v > 0.35 && !onSouth) {
-    g.add(box(0.18, 0.5, 0.18, MAT.stone, 0.26, hgt + 0.42, -0.2));
-    g.add(box(0.22, 0.06, 0.22, MAT.stone, 0.26, hgt + 0.7, -0.2)); // chimney cap
+    g.add(box(0.18, 0.5, 0.18, own(MAT.stone), 0.26, hgt + 0.42, -0.2));
+    g.add(box(0.22, 0.06, 0.22, own(MAT.stone), 0.26, hgt + 0.7, -0.2)); // chimney cap
     g.userData.chimney = { x: 0.26, y: hgt + 0.78, z: -0.2 };
   }
   g.userData.fadeMats = fadeMats;
@@ -932,14 +935,23 @@ function buildDoorProp() {
   parcel.add(box(0.34, 0.24, 0.26, MAT.parcel));
   parcel.add(box(0.35, 0.25, 0.07, MAT.parcelBand));
   parcel.add(box(0.07, 0.25, 0.27, MAT.parcelBand));
-  parcel.position.set(0, 0.84, 0.1);
+  parcel.position.set(0, 0.84, 0); // centred over its cell (M6)
   parcel.scale.setScalar(1.18);
   g.add(parcel);
-  const cellMark = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 4),
-    new THREE.MeshBasicMaterial({ color: 0xe8b64c, transparent: true, opacity: 0.85, depthWrite: false, depthTest: false }));
+  // M6 readability: the door cell itself is a filled amber
+  // square with a thick border, so which cobble to step on
+  // never has to be guessed from the floating parcel.
+  const cellFill = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.92),
+    new THREE.MeshBasicMaterial({ color: 0xe8b64c, transparent: true, opacity: 0.34, depthWrite: false, depthTest: false }));
+  cellFill.rotation.x = -Math.PI / 2;
+  cellFill.position.y = 0.017;
+  cellFill.renderOrder = 5;
+  g.add(cellFill);
+  const cellMark = new THREE.Mesh(new THREE.RingGeometry(0.38, 0.52, 4),
+    new THREE.MeshBasicMaterial({ color: 0xffcf6e, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false }));
   cellMark.rotation.x = -Math.PI / 2; cellMark.rotation.z = Math.PI / 4;
-  cellMark.position.y = 0.018;
-  cellMark.renderOrder = 5;
+  cellMark.position.y = 0.019;
+  cellMark.renderOrder = 6;
   g.add(cellMark);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.44, 28), MAT.doorRing);
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.021;
@@ -1043,8 +1055,11 @@ function buildLevel(level) {
     prop.position.set(wx, 0, wz);
     levelGroup.add(prop);
     if (!border) stallAwnings.push({ mats: prop.userData.fadeMats, x: wall.x, y: wall.y });
-    if (border && wall.y === level.h - 1 && prop.userData.fadeMats)
-      foregroundHouses.push({ mats: prop.userData.fadeMats, x: wall.x, y: wall.y });
+    if (border && prop.userData.fadeMats && prop.userData.fadeMats.length) {
+      const side = wall.y === level.h - 1 ? 'south'
+        : wall.x === 0 ? 'west' : wall.x === level.w - 1 ? 'east' : null;
+      if (side) foregroundHouses.push({ mats: prop.userData.fadeMats, x: wall.x, y: wall.y, side });
+    }
     if (prop.userData.chimney) {
       const c = prop.userData.chimney;
       smokeSources.push({ x: wx + c.x, y: c.y, z: wz + c.z });
@@ -1150,7 +1165,7 @@ function buildLevel(level) {
     const tile = new THREE.Group();
     const fill = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.94), MAT.vision.clone());
     fill.rotation.x = -Math.PI / 2;
-    const edge = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.47, 4), MAT.visionEdge.clone());
+    const edge = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.5, 4), MAT.visionEdge.clone());
     edge.rotation.x = -Math.PI / 2; edge.rotation.z = Math.PI / 4;
     fill.renderOrder = 4; edge.renderOrder = 5;
     tile.add(fill, edge);
@@ -1179,6 +1194,13 @@ function buildLevel(level) {
     diamond.rotation.x = -Math.PI / 2; diamond.rotation.z = Math.PI / 4;
     diamond.renderOrder = 8;
     landing.add(diamond);
+    // M6: filled landing diamond so the exact cell reads inside
+    // the hearing outline at a glance.
+    const diamondFill = new THREE.Mesh(new THREE.CircleGeometry(0.36, 4),
+      new THREE.MeshBasicMaterial({ color: 0xf3e3b3, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }));
+    diamondFill.rotation.x = -Math.PI / 2; diamondFill.rotation.z = Math.PI / 4;
+    diamondFill.renderOrder = 7;
+    landing.add(diamondFill);
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 1.1, 8),
       new THREE.MeshBasicMaterial({ color: 0xf3e3b3, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }));
     beam.position.y = 0.55;
@@ -1198,7 +1220,7 @@ function buildLevel(level) {
       new THREE.Vector3(-3, 0, 0), new THREE.Vector3(0, 0, -3)];
     const hearEdge = new THREE.LineLoop(
       new THREE.BufferGeometry().setFromPoints(hearEdgePts),
-      new THREE.LineBasicMaterial({ color: 0xf3e3b3, transparent: true, opacity: 0.4, depthTest: false }));
+      new THREE.LineBasicMaterial({ color: 0xf3e3b3, transparent: true, opacity: 0.75, depthTest: false }));
     hearEdge.renderOrder = 8;
     pebblePreview.add(hearEdge);
     const xMark = new THREE.Group();
@@ -1300,9 +1322,9 @@ function refreshVision(guards) {
     const dim = level.systems.shadow && inShadow(level, x, y);
     const [fill, edge] = visionMeshes[i].children;
     fill.material.color.set(dim ? 0x4a5fc0 : 0xff9a1e);
-    fill.material.opacity = dim ? 0.3 : 0.4;
-    edge.material.color.set(dim ? 0x8fa3e8 : 0xffc46b);
-    edge.material.opacity = dim ? 0.55 : 0.8;
+    fill.material.opacity = dim ? 0.34 : 0.48;
+    edge.material.color.set(dim ? 0xaec0ff : 0xffe1a0);
+    edge.material.opacity = dim ? 0.85 : 1.0;
     visionMeshes[i].visible = true;
     i++;
   }
@@ -1914,11 +1936,20 @@ function animate(now) {
       fade(aw, hidden ? 0.1 : 1);
     }
     for (const fh of foregroundHouses) {
-      const hidden = figures.some((f) => f.y === fh.y - 1 && Math.abs(f.x - fh.x) <= 1);
-      // houses below a south-row gate/door stay half-faded so
-      // that cell's ground marker is always visible
-      const keyCell = [level.gate, ...level.doors].some(
-        (c) => c.y === fh.y - 1 && Math.abs(c.x - fh.x) <= 0);
+      // south row hides the row behind it; west/east houses
+      // hide the column beside them (M6)
+      const behind = (f) => fh.side === 'south'
+        ? f.y === fh.y - 1 && Math.abs(f.x - fh.x) <= 1
+        : fh.side === 'west'
+          ? f.x === fh.x + 1 && Math.abs(f.y - fh.y) <= 1
+          : f.x === fh.x - 1 && Math.abs(f.y - fh.y) <= 1;
+      const hidden = figures.some(behind);
+      // houses beside a gate/door stay half-faded so that
+      // cell's ground marker is always visible
+      const keyCell = [level.gate, ...level.doors].some((c) =>
+        fh.side === 'south' ? c.y === fh.y - 1 && c.x === fh.x
+          : fh.side === 'west' ? c.x === fh.x + 1 && c.y === fh.y
+          : c.x === fh.x - 1 && c.y === fh.y);
       fade(fh, hidden ? 0.12 : keyCell ? 0.42 : 1);
     }
   }
