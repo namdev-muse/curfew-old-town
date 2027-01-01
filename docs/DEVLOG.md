@@ -96,3 +96,24 @@ Next: M2 expands to six streets with depth seeds visible
 (alcove recesses, pebble pouch, bell tower); M3 completes
 twelve streets with a baseline visual scorecard; M4 unseals
 the three systems with ablation evidence.
+
+## v0.4.0 — M4: the tricks wake (2027-01-01)
+
+- Shadow alcoves live from VII (lantern forgiven in shade,
+  adjacent/watchman never), thrown pebbles from VIII (F throws
+  toward your last step, three a street; a hearer turns to the
+  noise and misses his patrol step), curfew bell from IX (every
+  sixth move the watchmen halt; countdown chip). X–XII combine
+  all three. Live chips replace the sealed "?" chips street by
+  street; lantern tiles falling on awake alcoves dim to indigo.
+- Watchman patrol index/facing/distraction are sim state now;
+  solver is exact A* (admissible Manhattan-route heuristic) over
+  the grown state, with an ablation switch. Streets VII–XII
+  re-tuned (offsets searched; lane alcoves added in X–XII where
+  shade could never save) so every awake system is load-bearing:
+  VII par 36 (no-shadow 39), VIII 38 (no-pebbles 40), IX 39
+  (no-bell unwinnable), X 37 (39/40/41), XI 39 (44/44/48),
+  XII 49 (51/51/52). Solver lines use shade-saves and throws;
+  greedy fails everywhere, random 0/2000.
+- A pebble heard on a bell beat is owed its turn on the next
+  patrol beat; no bell tolls on the move that reaches the gate.
