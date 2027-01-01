@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.1.0 — bot certification.
+// Curfew in the Old Town v0.2.0 — bot certification.
 // Solver must clear at par (rank S); the greedy straight-to-target
 // porter (nearest undelivered door, then gate; legal step that
 // most reduces Manhattan distance, ties N/E/S/W, wait last; never

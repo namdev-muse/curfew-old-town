@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.1.0 — headless render check.
+// Curfew in the Old Town v0.2.0 — headless render check.
 // Serves the game locally, drives it through the public keyboard
 // input and the __curfew hook, and captures menu / street / mid /
 // caught / win / portrait / wide screenshots for the eye-check.
@@ -28,11 +28,11 @@ let failed = 0;
   await goto();
   let st = await page.evaluate(() => window.__curfew.state());
   check('menu over live old town', st.screen === 'menu', st.screen);
-  check('version hook 0.1.0', await page.evaluate(() => window.__curfew.version) === '0.1.0');
+  check('version hook 0.2.0', await page.evaluate(() => window.__curfew.version) === '0.2.0');
   check('notice board lists 12 streets',
     await page.evaluate(() => document.querySelectorAll('.street-entry').length) === 12);
-  check('9 sealed entries at M1', await page.evaluate(() =>
-    document.querySelectorAll('.street-entry.sealed').length) === 9);
+  check('6 sealed entries at M2', await page.evaluate(() =>
+    document.querySelectorAll('.street-entry.sealed').length) === 6);
   check('settings wired', await page.evaluate(() =>
     !!document.getElementById('set-shake') && !!document.getElementById('set-flash') &&
     !!document.getElementById('set-volume')));
@@ -101,6 +101,19 @@ let failed = 0;
   check('street III three parcels two watchmen',
     st.delivered.length === 3 && st.guards.length === 2 && st.roman === 'III');
   await shot(path.join(SHOTS, 'street3.png'));
+
+  // Street VI (hardest at M2): three parcels, three watchmen.
+  await page.evaluate(() => window.__curfew.start(6));
+  await page.waitForTimeout(600);
+  st = await page.evaluate(() => window.__curfew.state());
+  check('street VI three parcels three watchmen',
+    st.delivered.length === 3 && st.guards.length === 3 && st.roman === 'VI' && st.par === 37);
+  await shot(path.join(SHOTS, 'street6.png'));
+  await page.evaluate(() => window.__curfew.start(4));
+  await page.waitForTimeout(600);
+  st = await page.evaluate(() => window.__curfew.state());
+  check('street IV rest beat', st.roman === 'IV' && st.guards.length === 1 && st.par === 21);
+  await shot(path.join(SHOTS, 'street4.png'));
 
   check('no console errors (1600x900)', errors.length === 0, errors.join(' | '));
   await close();
