@@ -1,0 +1,19 @@
+{
+  "name": "curfew-old-town",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Curfew in the Old Town — a 3D moonlit stealth puzzle. Step the night porter through the old town, deliver every parcel, and stay out of the watchmen's lantern light.",
+  "license": "MIT",
+  "scripts": {
+    "serve": "python3 -m http.server 8999",
+    "smoke": "node tests/smoke.js",
+    "bot": "node tests/bot.js",
+    "tail-check": "node tests/tail-check.js",
+    "render-check": "node tests/render-check.js",
+    "test": "node tests/smoke.js && node tests/bot.js && node tests/tail-check.js"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}

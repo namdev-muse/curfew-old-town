@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Curfew in the Old Town</title>
+<meta name="description" content="A 3D moonlit stealth puzzle. Step the night porter through the old town, deliver every parcel to its marked door, and reach the gate before the watchmen's lanterns find you.">
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="style.css?v=0.1.0">
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="floaters" aria-hidden="true"></div>
+
+<div id="hud" class="hidden">
+  <section id="log-card" aria-label="Porter's log">
+    <div class="log-head">
+      <h1 id="street-name">The First Round</h1>
+      <div id="move-box" aria-label="Moves remaining">
+        <span id="move-count">21</span>
+        <span id="move-sub">moves left · par 17</span>
+        <span id="move-meter" aria-hidden="true"><span id="move-fill"></span></span>
+      </div>
+    </div>
+    <p id="street-sub">One parcel, one watchman · Street I</p>
+    <div id="parcel-row" aria-label="Parcels delivered">
+      <span id="parcel-pips"></span>
+      <span id="parcel-note">delivered 0 / 1</span>
+      <span id="stepped-note">stepped 0</span>
+    </div>
+    <p id="hint"></p>
+    <div id="legend" aria-label="Legend">
+      <span><i class="sw lantern"></i>lantern-lit</span>
+      <span><i class="sw door"></i>parcel door</span>
+      <span><i class="sw gate"></i>town gate</span>
+      <span><i class="sw watch"></i>watchman</span>
+    </div>
+    <div id="rule-chips"></div>
+    <p id="readout" role="status">The curfew bell has rung. Step softly, porter.</p>
+  </section>
+
+  <div id="banner" class="hidden" role="status"></div>
+
+  <nav id="controls" aria-label="Porter controls">
+    <button id="wait-btn" class="notice-btn" title="Wait a beat (Space)"><span>Wait</span><kbd>Space</kbd></button>
+    <button id="restart-btn" class="notice-btn" title="Walk the street anew (Shift+R twice)"><span>Anew</span><kbd>⇧R</kbd></button>
+    <button id="pause-btn" class="notice-btn" title="Rest in a doorway (P)"><span>Rest</span><kbd>P</kbd></button>
+    <button id="mute-btn" class="notice-btn" title="Sound (M)"><span>Sound</span><kbd>M</kbd></button>
+    <button id="menu-btn" class="notice-btn" title="Curfew notice board (Esc)"><span>Notices</span><kbd>Esc</kbd></button>
+  </nav>
+</div>
+
+<div id="pause-card" class="overlay hidden">
+  <section class="notice-page pause-page">
+    <p class="notice-kicker">In a doorway, out of the lamplight</p>
+    <h2>The watch passes by</h2>
+    <p class="pause-body">The street holds its breath exactly as you left it.</p>
+    <div class="end-actions">
+      <button id="resume-btn" class="notice-btn primary"><span>Back to the street</span><kbd>P</kbd></button>
+      <button id="pause-menu-btn" class="notice-btn"><span>Notice board</span><kbd>Esc</kbd></button>
+    </div>
+  </section>
+</div>
+
+<div id="endcard" class="overlay hidden">
+  <section class="notice-page end-page">
+    <p class="notice-kicker" id="end-kicker">Street I · entered in the watchman's log</p>
+    <h2 id="end-title">Home before the bell</h2>
+    <div id="rank-seal" aria-hidden="true"><span id="rank-letter">S</span></div>
+    <p id="end-body"></p>
+    <div class="end-actions">
+      <button id="end-next" class="notice-btn primary"><span>Next street</span><kbd>↵</kbd></button>
+      <button id="end-replay" class="notice-btn"><span>Walk again</span><kbd>⇧R</kbd></button>
+      <button id="end-menu" class="notice-btn"><span>Notice board</span><kbd>Esc</kbd></button>
+    </div>
+  </section>
+</div>
+
+<div id="menu" class="overlay">
+  <section id="notice-board" aria-label="Curfew notice board">
+    <div class="board-title-block">
+      <svg id="moon-seal" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="46" fill="none" stroke="#b98a3e" stroke-width="1.6"/>
+        <circle cx="50" cy="50" r="38" fill="none" stroke="#b98a3e" stroke-width="0.8" stroke-dasharray="3 4"/>
+        <path d="M62 22 A32 32 0 1 0 62 78 A25 25 0 1 1 62 22 Z" fill="#e8dcc0" stroke="#8a6a2f" stroke-width="1.2"/>
+        <circle cx="72" cy="30" r="2.4" fill="#b98a3e"/>
+        <circle cx="78" cy="46" r="1.8" fill="#b98a3e"/>
+        <circle cx="70" cy="62" r="2" fill="#b98a3e"/>
+      </svg>
+      <p class="notice-kicker">By order of the night watch · no soul abroad after bell</p>
+      <h1 id="game-title">Curfew in<br>the Old Town</h1>
+      <p id="menu-sub">Step the night porter one cobble at a time. Deliver every
+      parcel to its marked door and reach the town gate before your moves
+      run out — a watchman's lantern lights the cells beside him and two
+      ahead, and to be lit is to be caught.</p>
+    </div>
+    <button id="play-btn" class="notice-btn primary big"><span id="play-label">Walk Street I</span><kbd>↵</kbd></button>
+    <ol id="street-list" aria-label="Streets"></ol>
+    <div id="settings" aria-label="Settings">
+      <label>Camera sway <input id="set-shake" type="range" min="0" max="100" value="60"></label>
+      <label>Reduce flashing <input id="set-flash" type="checkbox"></label>
+      <label>Sound <input id="set-volume" type="range" min="0" max="100" value="70"></label>
+    </div>
+    <p id="menu-keys">Arrows / WASD or click a neighbouring cobble to step ·
+    Space waits a beat · Shift+R twice walks anew · P rest · M sound · Esc notices</p>
+  </section>
+</div>
+
+<script type="module" src="game.js?v=0.1.0"></script>
+</body>
+</html>
