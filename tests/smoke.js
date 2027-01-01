@@ -1,0 +1,122 @@
+// Curfew in the Old Town v0.1.0 — smoke tests for the pure sim.
+import {
+  VERSION, LEVELS, SEALED_STREETS, SYSTEMS, SYSTEM_WAKES,
+  initialState, step, guardsAt, visionCells, caughtBy, legalActions,
+  solve, replay, rankFor, inShadow, pebbleThrow, faceToward, bellTurn,
+  BELL_EVERY, PEBBLES_PER_STREET, isWall,
+} from '../physics.js';
+
+let passed = 0, failed = 0;
+function check(name, cond, extra) {
+  if (cond) { passed++; console.log('  PASS ' + name); }
+  else { failed++; console.error('  FAIL ' + name + (extra !== undefined ? ' — ' + extra : '')); }
+}
+
+check('version 0.1.0', VERSION === '0.1.0', VERSION);
+check('3 streets shipped', LEVELS.length === 3);
+check('streets IV-XII sealed', SEALED_STREETS.length === 9 && SEALED_STREETS[0] === 'IV');
+check('depth systems sealed', !SYSTEMS.shadow && !SYSTEMS.pebbles && !SYSTEMS.bell);
+check('wake streets VII/VIII/IX',
+  SYSTEM_WAKES.shadow === 'VII' && SYSTEM_WAKES.pebbles === 'VIII' && SYSTEM_WAKES.bell === 'IX');
+
+for (const level of LEVELS) {
+  check(`street ${level.roman} budget = par + 4`, level.budget === level.par + 4);
+  check(`street ${level.roman} doors/gate/start inside`, !!level.start && !!level.gate && level.doors.length >= 1);
+  check(`street ${level.roman} patrol cells open`,
+    level.guards.every((g) => g.patrol.every((p) => !isWall(level, p.x, p.y))));
+  check(`street ${level.roman} patrol steps adjacent (incl. wrap)`,
+    level.guards.every((g) => g.patrol.every((p, i) => {
+      const q = g.patrol[(i + 1) % g.patrol.length];
+      return Math.abs(p.x - q.x) + Math.abs(p.y - q.y) === 1;
+    })));
+  const s0 = initialState(level);
+  check(`street ${level.roman} start not caught`,
+    caughtBy(level, s0.x, s0.y, guardsAt(level, 0)) === null);
+  const sol = solve(level);
+  check(`street ${level.roman} solver par matches`, sol && sol.par === level.par,
+    sol && sol.par);
+  const end = replay(level, sol.line);
+  check(`street ${level.roman} solver line home rank S`,
+    end.state.status === 'home' && end.state.rank === 'S' && end.state.moves === level.par,
+    JSON.stringify(end.state));
+}
+
+// denial is named and free
+{
+  const level = LEVELS[0];
+  const s0 = initialState(level);
+  const r = step(level, s0, 'N'); // north into the border houses
+  check('house denial named', r.denied === 'house' && r.events[0].type === 'denied');
+  check('denial free', r.state.moves === 0 && r.state.x === s0.x);
+  const r2 = step(level, s0, 'W');
+  check('west denial named', r2.denied === 'house' && r2.state.moves === 0);
+}
+
+// wait spends a move and advances the patrol
+{
+  const level = LEVELS[0];
+  const r = step(level, initialState(level), '.');
+  check('wait spends move', r.state.moves === 1 && r.events[0].type === 'wait');
+  check('patrol advances after wait',
+    JSON.stringify(guardsAt(level, 1)) !== JSON.stringify(guardsAt(level, 0)));
+}
+
+// vision: adjacent + two ahead, stopped by houses
+{
+  const level = LEVELS[0];
+  const cells = visionCells(level, { x: 4, y: 3, facing: 'E' });
+  check('vision covers adjacent open cells', cells.has('3,3') && cells.has('5,3'));
+  check('vision excludes house cells', !cells.has('4,2') && !cells.has('4,4'));
+  check('vision throws two ahead', cells.has('5,3') && cells.has('6,3') && !cells.has('7,3'));
+  const blocked = visionCells(level, { x: 2, y: 2, facing: 'E' });
+  check('vision reaches open cell before stall', blocked.has('3,2'));
+  check('vision does not pass stall', !visionCells(level, { x: 2, y: 2, facing: 'E' }).has('5,2'));
+}
+
+// caught reasons
+{
+  const level = LEVELS[0];
+  const guards = [{ x: 4, y: 3, facing: 'E' }];
+  check('caught on watchman', caughtBy(level, 4, 3, guards).reason === 'watchman');
+  check('caught adjacent', caughtBy(level, 4, 4, guards).reason === 'adjacent');
+  check('caught in lantern throw', caughtBy(level, 6, 3, guards).reason === 'lantern');
+  check('safe behind at distance', caughtBy(level, 1, 3, guards) === null);
+}
+
+// ranks
+{
+  const level = LEVELS[0];
+  check('rank S at par', rankFor(level, level.par) === 'S');
+  check('rank A at par+2', rankFor(level, level.par + 2) === 'A');
+  check('rank B at budget', rankFor(level, level.budget) === 'B');
+  check('no rank past budget', rankFor(level, level.budget + 1) === null);
+}
+
+// legal actions exclude walls, include wait
+{
+  const level = LEVELS[0];
+  const acts = legalActions(level, initialState(level));
+  check('legal actions at start', acts.includes('E') && acts.includes('S') && acts.includes('.') &&
+    !acts.includes('N') && !acts.includes('W'), acts.join(','));
+}
+
+// sealed-system helpers bound and correct
+{
+  const level = LEVELS[0];
+  check('inShadow false on open street', inShadow(level, 1, 1) === false);
+  const fake = { ...level, shadows: [{ x: 2, y: 2 }] };
+  check('inShadow true on alcove cell', inShadow(fake, 2, 2) === true);
+  check('bell every 6', BELL_EVERY === 6 && bellTurn(6) && bellTurn(12) && !bellTurn(5) && !bellTurn(0));
+  check('pebbles per street 3', PEBBLES_PER_STREET === 3);
+  const throwEast = pebbleThrow(level, { x: 1, y: 1 }, 'E', [{ x: 5, y: 1 }, { x: 7, y: 5 }]);
+  check('pebble lands 3 east', throwEast.landing.x === 4 && throwEast.landing.y === 1,
+    JSON.stringify(throwEast));
+  check('pebble distracts guard in hearing', throwEast.distracted.length === 1 && throwEast.distracted[0] === 0);
+  check('pebble into wall face denied', pebbleThrow(level, { x: 1, y: 1 }, 'N', []) === null);
+  check('faceToward east/north',
+    faceToward({ x: 1, y: 1 }, { x: 4, y: 2 }) === 'E' &&
+    faceToward({ x: 1, y: 4 }, { x: 2, y: 1 }) === 'N');
+}
+
+console.log('smoke: ' + passed + ' passed, ' + failed + ' failed');
+process.exit(failed ? 1 : 0);
