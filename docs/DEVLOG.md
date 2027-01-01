@@ -1,5 +1,26 @@
 # Devlog — Curfew in the Old Town
 
+## v0.2.0 — M2 six streets (2027-01-01)
+
+Streets IV–VI open on the notice board, sawtooth-paced: IV
+Under the Eaves is the rest beat (2 parcels, 1 watchman, par
+21), V The Cooper's Yard spikes to three watchmen (par 29),
+VI The Bell Yard combines two lanes and a yard round (par 37).
+All solver-certified to the M1 standard: solver at par rank S,
+greedy straight-to-door caught on every street, random legal
+stepping 0/2000, wait-forever spent.
+
+Depth seeds are visible and inert-labelled: shadow recesses
+under eaves on IV (wakes VII), a tied pebble pouch on the
+porter's belt from V (wakes VIII), and a silent bell frame
+over the yard on VI (wakes IX).
+
+Readability fix from the M1 live playtest: cream/silver
+cell-ownership rings under porter and watchmen render through
+stall occlusion, stall awnings fade when a figure stands
+behind them, and parcel doors gain a square cell marker so
+the delivery cobble is unmistakable.
+
 ## v0.1.0 — M1 core (2027-01-01, local build; deploy pending)
 
 Game #80 of the rolling sprint (second 3D game of the loop),
