@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.2.0 — headless render check.
+// Curfew in the Old Town v0.3.0 — headless render check.
 // Serves the game locally, drives it through the public keyboard
 // input and the __curfew hook, and captures menu / street / mid /
 // caught / win / portrait / wide screenshots for the eye-check.
@@ -28,11 +28,11 @@ let failed = 0;
   await goto();
   let st = await page.evaluate(() => window.__curfew.state());
   check('menu over live old town', st.screen === 'menu', st.screen);
-  check('version hook 0.2.0', await page.evaluate(() => window.__curfew.version) === '0.2.0');
+  check('version hook 0.3.0', await page.evaluate(() => window.__curfew.version) === '0.3.0');
   check('notice board lists 12 streets',
     await page.evaluate(() => document.querySelectorAll('.street-entry').length) === 12);
-  check('6 sealed entries at M2', await page.evaluate(() =>
-    document.querySelectorAll('.street-entry.sealed').length) === 6);
+  check('no sealed entries at M3', await page.evaluate(() =>
+    document.querySelectorAll('.street-entry.sealed').length) === 0);
   check('settings wired', await page.evaluate(() =>
     !!document.getElementById('set-shake') && !!document.getElementById('set-flash') &&
     !!document.getElementById('set-volume')));
@@ -115,16 +115,30 @@ let failed = 0;
   check('street IV rest beat', st.roman === 'IV' && st.guards.length === 1 && st.par === 21);
   await shot(path.join(SHOTS, 'street4.png'));
 
+  // Street XII (hardest): five parcels, four watchmen, par 51.
+  await page.evaluate(() => window.__curfew.start(12));
+  await page.waitForTimeout(600);
+  st = await page.evaluate(() => window.__curfew.state());
+  check('street XII five parcels four watchmen',
+    st.delivered.length === 5 && st.guards.length === 4 && st.roman === 'XII' && st.par === 51);
+  await shot(path.join(SHOTS, 'street12.png'));
+  // Street VII shadow-arcade geometry.
+  await page.evaluate(() => window.__curfew.start(7));
+  await page.waitForTimeout(600);
+  st = await page.evaluate(() => window.__curfew.state());
+  check('street VII shadow arcade', st.roman === 'VII' && st.par === 35);
+  await shot(path.join(SHOTS, 'street7.png'));
+
   check('no console errors (1600x900)', errors.length === 0, errors.join(' | '));
   await close();
 }
 {
   const { page, errors, goto, shot, close } = await launchGame({ width: 1280, height: 720 });
-  await goto('?level=2');
+  await goto('?level=12');
   await page.waitForTimeout(600);
   const st = await page.evaluate(() => window.__curfew.state());
-  check('deep link ?level=2 opens street II', st.roman === 'II' && st.screen === 'play');
-  await shot(path.join(SHOTS, 'street2-1280.png'));
+  check('deep link ?level=12 opens street XII', st.roman === 'XII' && st.screen === 'play');
+  await shot(path.join(SHOTS, 'street12-1280.png'));
   check('no console errors (1280x720)', errors.length === 0, errors.join(' | '));
   await close();
 }
@@ -141,7 +155,7 @@ let failed = 0;
   await goto();
   await page.waitForTimeout(600);
   await shot(path.join(SHOTS, 'portrait-menu.png'));
-  await page.evaluate(() => window.__curfew.start(3));
+  await page.evaluate(() => window.__curfew.start(12));
   await page.waitForTimeout(600);
   await shot(path.join(SHOTS, 'portrait.png'));
   check('no console errors (portrait)', errors.length === 0, errors.join(' | '));

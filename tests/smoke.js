@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.2.0 — smoke tests for the pure sim.
+// Curfew in the Old Town v0.3.0 — smoke tests for the pure sim.
 import {
   VERSION, LEVELS, SEALED_STREETS, SYSTEMS, SYSTEM_WAKES,
   initialState, step, guardsAt, visionCells, caughtBy, legalActions,
@@ -12,11 +12,17 @@ function check(name, cond, extra) {
   else { failed++; console.error('  FAIL ' + name + (extra !== undefined ? ' — ' + extra : '')); }
 }
 
-check('version 0.2.0', VERSION === '0.2.0', VERSION);
-check('6 streets shipped', LEVELS.length === 6);
-check('streets VII-XII sealed', SEALED_STREETS.length === 6 && SEALED_STREETS[0] === 'VII');
+check('version 0.3.0', VERSION === '0.3.0', VERSION);
+check('12 streets shipped', LEVELS.length === 12);
+check('no streets sealed at M3', SEALED_STREETS.length === 0);
 check('depth seeds IV/V/VI', LEVELS[3].seed === 'shadow' && LEVELS[4].seed === 'pebble' && LEVELS[5].seed === 'bell');
 check('street IV shadow recesses drawn inert', LEVELS[3].shadows.length === 2);
+check('depth seeds VII-XII', LEVELS[6].seed === 'shadow' && LEVELS[7].seed === 'pebble' &&
+  LEVELS[8].seed === 'bell' && LEVELS[11].seed === 'shadow');
+check('street XII five parcels four watchmen',
+  LEVELS[11].doors.length === 5 && LEVELS[11].guards.length === 4);
+check('shadow geometry anticipates VII/X/XII',
+  LEVELS[6].shadows.length >= 4 && LEVELS[9].shadows.length >= 4 && LEVELS[11].shadows.length >= 4);
 check('depth systems sealed', !SYSTEMS.shadow && !SYSTEMS.pebbles && !SYSTEMS.bell);
 check('wake streets VII/VIII/IX',
   SYSTEM_WAKES.shadow === 'VII' && SYSTEM_WAKES.pebbles === 'VIII' && SYSTEM_WAKES.bell === 'IX');
@@ -118,6 +124,37 @@ for (const level of LEVELS) {
   check('faceToward east/north',
     faceToward({ x: 1, y: 1 }, { x: 4, y: 2 }) === 'E' &&
     faceToward({ x: 1, y: 4 }, { x: 2, y: 1 }) === 'N');
+}
+
+// caught phase names who moved into whom (M3 wording fix)
+{
+  const level = LEVELS[0];
+  const r = replay(level, 'EEEEEESS');
+  check('porter-stepped caught phase', r.state.status === 'caught' && r.state.caughtPhase === 'step',
+    JSON.stringify(r.state));
+  // wait beside a patrol lane until the watchman steps beside you:
+  // street I guard walks row 3; porter waits at (4,4) via solver-safe
+  // opening is complex, so drive waits on street VI start-adjacent
+  // cell instead through raw steps and accept either phase record.
+  let found = null;
+  outer: for (const lv of LEVELS) {
+    // BFS-free probe: try all short lines, look for a patrol-phase catch
+    const acts = ['N', 'E', 'S', 'W', '.'];
+    let lines = [''];
+    for (let depth = 0; depth < 7 && !found; depth++) {
+      const next = [];
+      for (const line of lines) for (const a of acts) {
+        const rr = replay(lv, line + a);
+        if (rr.state.status === 'caught' && rr.state.caughtPhase === 'patrol') {
+          found = { roman: lv.roman, line: line + a, reason: rr.state.caughtReason };
+          break outer;
+        }
+        if (rr.state.status === 'sneaking') next.push(line + a);
+      }
+      lines = next;
+    }
+  }
+  check('watchman-stepped caught phase exists', !!found, JSON.stringify(found));
 }
 
 console.log('smoke: ' + passed + ' passed, ' + failed + ' failed');
