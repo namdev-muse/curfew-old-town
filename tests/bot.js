@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.3.0 — bot certification.
+// Curfew in the Old Town v0.4.0 — bot certification.
 // Solver must clear at par (rank S); the greedy straight-to-target
 // porter (nearest undelivered door, then gate; legal step that
 // most reduces Manhattan distance, ties N/E/S/W, wait last; never
@@ -71,7 +71,15 @@ for (const level of LEVELS) {
   let s = initialState(level);
   while (s.status === 'sneaking') s = step(level, s, WAIT).state;
   check(`street ${level.roman} wait-forever never wins (${s.status})`, s.status !== 'home');
-  metrics[level.roman] = {
+  const ablation = {};
+  for (const sys of ['shadow', 'pebbles', 'bell']) {
+    if (!level.systems[sys]) continue;
+    const abl = solve(level, { [sys]: false });
+    ablation[sys] = abl ? abl.par : null;
+    check(`street ${level.roman} ${sys} ablation dearer/no line (${ablation[sys]} > ${level.par})`,
+      !abl || abl.par > level.par);
+  }
+  metrics[level.roman] = { ablation,
     par: level.par, budget: level.budget, solverLine: sol.line,
     greedy: { status: greedy.state.status, moves: greedy.state.moves,
       caughtReason: greedy.state.caughtReason, line: greedy.line },

@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.3.0 — headless render check.
+// Curfew in the Old Town v0.4.0 — headless render check.
 // Serves the game locally, drives it through the public keyboard
 // input and the __curfew hook, and captures menu / street / mid /
 // caught / win / portrait / wide screenshots for the eye-check.
@@ -8,7 +8,7 @@ import { launchGame, makeChecker, GAME_DIR } from './browser-harness.js';
 
 const SHOTS = path.join(GAME_DIR, 'docs', 'screenshots');
 const { check, summary } = makeChecker('render-check');
-const KEY = { N: 'ArrowUp', E: 'ArrowRight', S: 'ArrowDown', W: 'ArrowLeft', '.': 'Space' };
+const KEY = { N: 'ArrowUp', E: 'ArrowRight', S: 'ArrowDown', W: 'ArrowLeft', '.': 'Space', F: 'KeyF' };
 
 async function settle(page) {
   await page.waitForFunction(() => !window.__curfew.state().animating,
@@ -28,10 +28,10 @@ let failed = 0;
   await goto();
   let st = await page.evaluate(() => window.__curfew.state());
   check('menu over live old town', st.screen === 'menu', st.screen);
-  check('version hook 0.3.0', await page.evaluate(() => window.__curfew.version) === '0.3.0');
+  check('version hook 0.4.0', await page.evaluate(() => window.__curfew.version) === '0.4.0');
   check('notice board lists 12 streets',
     await page.evaluate(() => document.querySelectorAll('.street-entry').length) === 12);
-  check('no sealed entries at M3', await page.evaluate(() =>
+  check('no sealed entries at M4', await page.evaluate(() =>
     document.querySelectorAll('.street-entry.sealed').length) === 0);
   check('settings wired', await page.evaluate(() =>
     !!document.getElementById('set-shake') && !!document.getElementById('set-flash') &&
@@ -46,7 +46,7 @@ let failed = 0;
   check('street I starts sneaking', st.screen === 'play' && st.status === 'sneaking' && st.moves === 0);
   check('HUD shows par 17', await page.evaluate(() =>
     document.getElementById('move-sub').textContent.includes('par 17')));
-  check('sealed chips shown', await page.evaluate(() =>
+  check('rule chips shown', await page.evaluate(() =>
     document.getElementById('rule-chips').textContent.includes('shadow alcoves')));
   await shot(path.join(SHOTS, 'street1.png'));
 
@@ -115,18 +115,40 @@ let failed = 0;
   check('street IV rest beat', st.roman === 'IV' && st.guards.length === 1 && st.par === 21);
   await shot(path.join(SHOTS, 'street4.png'));
 
-  // Street XII (hardest): five parcels, four watchmen, par 51.
+  // Street XII (hardest): five parcels, four watchmen, par 49.
   await page.evaluate(() => window.__curfew.start(12));
   await page.waitForTimeout(600);
   st = await page.evaluate(() => window.__curfew.state());
   check('street XII five parcels four watchmen',
-    st.delivered.length === 5 && st.guards.length === 4 && st.roman === 'XII' && st.par === 51);
+    st.delivered.length === 5 && st.guards.length === 4 && st.roman === 'XII' && st.par === 49);
   await shot(path.join(SHOTS, 'street12.png'));
   // Street VII shadow-arcade geometry.
   await page.evaluate(() => window.__curfew.start(7));
   await page.waitForTimeout(600);
   st = await page.evaluate(() => window.__curfew.state());
-  check('street VII shadow arcade', st.roman === 'VII' && st.par === 35);
+  check('street VII shadow awake', st.roman === 'VII' && st.par === 36 && st.systems.shadow && !st.systems.pebbles);
+  check('shadow chip live on VII', await page.evaluate(() =>
+    document.getElementById('rule-chips').textContent.includes('shadow alcoves hide you')));
+  // Street VIII: F throws a pebble and spends it.
+  await page.evaluate(() => window.__curfew.start(8));
+  await page.waitForTimeout(500);
+  st = await page.evaluate(() => window.__curfew.state());
+  check('street VIII pebbles awake', st.roman === 'VIII' && st.systems.pebbles && st.pebbles === 3);
+  await page.keyboard.press('KeyF');
+  await settle(page);
+  st = await page.evaluate(() => window.__curfew.state());
+  check('F throw spends pebble and move', st.pebbles === 2 && st.moves === 1, JSON.stringify(st));
+  check('throw named in readout', await page.evaluate(() =>
+    /pebble clatters/.test(document.getElementById('readout').textContent)));
+  await shot(path.join(SHOTS, 'street8.png'));
+  // Street IX: bell countdown chip.
+  await page.evaluate(() => window.__curfew.start(9));
+  await page.waitForTimeout(500);
+  st = await page.evaluate(() => window.__curfew.state());
+  check('street IX bell awake', st.roman === 'IX' && st.systems.bell && st.bellIn === 6);
+  check('bell chip counts down', await page.evaluate(() =>
+    document.getElementById('rule-chips').textContent.includes('bell in 6 moves')));
+  await shot(path.join(SHOTS, 'street9.png'));
   await shot(path.join(SHOTS, 'street7.png'));
 
   check('no console errors (1600x900)', errors.length === 0, errors.join(' | '));

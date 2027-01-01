@@ -1,8 +1,9 @@
-// Curfew in the Old Town v0.3.0 — smoke tests for the pure sim.
+// Curfew in the Old Town v0.4.0 — smoke tests for the pure sim.
 import {
   VERSION, LEVELS, SEALED_STREETS, SYSTEMS, SYSTEM_WAKES,
   initialState, step, guardsAt, visionCells, caughtBy, legalActions,
   solve, replay, rankFor, inShadow, pebbleThrow, faceToward, bellTurn,
+  guardsOf, bellCountdown, THROW, WAIT,
   BELL_EVERY, PEBBLES_PER_STREET, isWall,
 } from '../physics.js';
 
@@ -12,7 +13,7 @@ function check(name, cond, extra) {
   else { failed++; console.error('  FAIL ' + name + (extra !== undefined ? ' — ' + extra : '')); }
 }
 
-check('version 0.3.0', VERSION === '0.3.0', VERSION);
+check('version 0.4.0', VERSION === '0.4.0', VERSION);
 check('12 streets shipped', LEVELS.length === 12);
 check('no streets sealed at M3', SEALED_STREETS.length === 0);
 check('depth seeds IV/V/VI', LEVELS[3].seed === 'shadow' && LEVELS[4].seed === 'pebble' && LEVELS[5].seed === 'bell');
@@ -23,7 +24,13 @@ check('street XII five parcels four watchmen',
   LEVELS[11].doors.length === 5 && LEVELS[11].guards.length === 4);
 check('shadow geometry anticipates VII/X/XII',
   LEVELS[6].shadows.length >= 4 && LEVELS[9].shadows.length >= 4 && LEVELS[11].shadows.length >= 4);
-check('depth systems sealed', !SYSTEMS.shadow && !SYSTEMS.pebbles && !SYSTEMS.bell);
+check('depth systems unsealed at M4', SYSTEMS.shadow && SYSTEMS.pebbles && SYSTEMS.bell);
+check('systems wake street by street',
+  !LEVELS[5].systems.shadow && LEVELS[6].systems.shadow && !LEVELS[6].systems.pebbles &&
+  LEVELS[7].systems.pebbles && !LEVELS[7].systems.bell &&
+  LEVELS[8].systems.bell && !LEVELS[8].systems.shadow &&
+  LEVELS[9].systems.shadow && LEVELS[9].systems.pebbles && LEVELS[9].systems.bell &&
+  LEVELS[11].systems.shadow && LEVELS[11].systems.pebbles && LEVELS[11].systems.bell);
 check('wake streets VII/VIII/IX',
   SYSTEM_WAKES.shadow === 'VII' && SYSTEM_WAKES.pebbles === 'VIII' && SYSTEM_WAKES.bell === 'IX');
 
@@ -108,7 +115,7 @@ for (const level of LEVELS) {
     !acts.includes('N') && !acts.includes('W'), acts.join(','));
 }
 
-// sealed-system helpers bound and correct
+// depth-system helpers bound and correct
 {
   const level = LEVELS[0];
   check('inShadow false on open street', inShadow(level, 1, 1) === false);
@@ -157,5 +164,62 @@ for (const level of LEVELS) {
   check('watchman-stepped caught phase exists', !!found, JSON.stringify(found));
 }
 
+
+// M4 systems live: shadow forgives lantern only, pebble turns and
+// stalls, bell halts, denials named and free
+{
+  const vii = LEVELS[6];
+  const shadowCell = vii.shadows.find((c) => c.y === 3);
+  const guard = { x: shadowCell.x - 2, y: 3, facing: 'E' };
+  check('shadow forgives lantern throw',
+    caughtBy(vii, shadowCell.x, shadowCell.y, [guard]) === null);
+  const noShadow = { ...vii, systems: { ...vii.systems, shadow: false } };
+  check('same cell caught without shadow',
+    caughtBy(noShadow, shadowCell.x, shadowCell.y, [guard])?.reason === 'lantern');
+  check('shadow never forgives adjacent',
+    caughtBy(vii, shadowCell.x, shadowCell.y,
+      [{ x: shadowCell.x - 1, y: 3, facing: 'E' }])?.reason === 'adjacent');
+
+  const viii = LEVELS[7];
+  const s0 = initialState(viii);
+  check('pebbles stocked on VIII', s0.pebbles === 3 && s0.lastDir === 'E');
+  check('throw legal at VIII start', legalActions(viii, s0).includes(THROW));
+  const sealed = step(LEVELS[0], initialState(LEVELS[0]), THROW);
+  check('throw sealed on I, named and free',
+    sealed.denied === 'sealed' && sealed.state.moves === 0);
+  // solver line throws: guard turns to noise and misses patrol step
+  const sol8 = solve(viii);
+  check('VIII solver line throws', sol8.line.includes('F'), sol8.line);
+  let st = initialState(viii), sawDistracted = false, sawThrow = false;
+  for (const a of sol8.line) {
+    const r = step(viii, st, a); st = r.state;
+    if (r.events.some((e) => e.type === 'throw')) sawThrow = true;
+    if (r.events.some((e) => e.type === 'distracted')) sawDistracted = true;
+  }
+  check('throw + distracted events fire', sawThrow && sawDistracted && st.status === 'home');
+
+  const ix = LEVELS[8];
+  check('bell countdown at IX start', bellCountdown(ix, initialState(ix)) === 6);
+  let bs = initialState(ix);
+  const guardsBefore = JSON.stringify(guardsOf(ix, bs));
+  for (let i = 0; i < 5; i++) bs = step(ix, bs, WAIT).state;
+  const preToll = JSON.stringify(guardsOf(ix, bs));
+  const toll = step(ix, bs, WAIT);
+  check('bell tolls on move 6 and halts watchmen',
+    toll.events.some((e) => e.type === 'bell') &&
+    JSON.stringify(guardsOf(ix, toll.state)) === preToll &&
+    preToll !== guardsBefore, JSON.stringify(toll.events));
+  check('bell countdown resets after toll', bellCountdown(ix, toll.state) === 6);
+
+  // ablation: every awake system is load-bearing on VII-XII
+  for (const level of LEVELS.slice(6)) {
+    for (const sys of ['shadow', 'pebbles', 'bell']) {
+      if (!level.systems[sys]) continue;
+      const abl = solve(level, { [sys]: false });
+      check(`street ${level.roman} ${sys} load-bearing (ablation ${abl ? abl.par : 'none'} > par ${level.par})`,
+        !abl || abl.par > level.par, abl && abl.par);
+    }
+  }
+}
 console.log('smoke: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
