@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.5.0 — smoke tests for the pure sim.
+// Curfew in the Old Town v0.5.1 — smoke tests for the pure sim.
 import {
   VERSION, LEVELS, SEALED_STREETS, SYSTEMS, SYSTEM_WAKES,
   initialState, step, guardsAt, visionCells, caughtBy, legalActions,
@@ -13,7 +13,7 @@ function check(name, cond, extra) {
   else { failed++; console.error('  FAIL ' + name + (extra !== undefined ? ' — ' + extra : '')); }
 }
 
-check('version 0.5.0', VERSION === '0.5.0', VERSION);
+check('version 0.5.1', VERSION === '0.5.1', VERSION);
 check('12 streets shipped', LEVELS.length === 12);
 check('no streets sealed at M3', SEALED_STREETS.length === 0);
 check('depth seeds IV/V/VI', LEVELS[3].seed === 'shadow' && LEVELS[4].seed === 'pebble' && LEVELS[5].seed === 'bell');

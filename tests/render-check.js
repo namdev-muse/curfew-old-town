@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.5.0 — headless render check.
+// Curfew in the Old Town v0.5.1 — headless render check.
 // Serves the game locally, drives it through the public keyboard
 // input and the __curfew hook, and captures menu / street / mid /
 // caught / win / portrait / wide screenshots for the eye-check.
@@ -28,7 +28,7 @@ let failed = 0;
   await goto();
   let st = await page.evaluate(() => window.__curfew.state());
   check('menu over live old town', st.screen === 'menu', st.screen);
-  check('version hook 0.5.0', await page.evaluate(() => window.__curfew.version) === '0.5.0');
+  check('version hook 0.5.1', await page.evaluate(() => window.__curfew.version) === '0.5.1');
   check('notice board lists 12 streets',
     await page.evaluate(() => document.querySelectorAll('.street-entry').length) === 12);
   check('no sealed entries at M4', await page.evaluate(() =>
