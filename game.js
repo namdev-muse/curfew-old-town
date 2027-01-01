@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.3.0 — 3D moonlit stealth puzzle.
+// Curfew in the Old Town v0.4.0 — 3D moonlit stealth puzzle.
 // Step the night porter one cobble at a time, deliver every parcel
 // to its marked door, reach the town gate, and stay out of the
 // watchmen's lantern light. Three.js 0.160.0 via unpkg import map;
@@ -6,9 +6,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
-  VERSION, LEVELS, SEALED_STREETS, DIRS, DIR_ORDER, WAIT,
-  initialState, step, guardsAt, visionCells, legalActions,
-} from './physics.js?v=0.3.0';
+  VERSION, LEVELS, SEALED_STREETS, DIRS, DIR_ORDER, WAIT, THROW,
+  initialState, step, guardsAt, guardsOf, visionCells, legalActions,
+  inShadow, bellCountdown,
+} from './physics.js?v=0.4.0';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -79,6 +80,8 @@ const sfx = {
   },
   tick() { tone(880, 0.05, 'sine', 0.05); },
   patrol() { noiseBurst(0.05, 900, 0.03); },
+  pebble() { noiseBurst(0.07, 2400, 0.12); tone(2100, 0.09, 'sine', 0.06, 1500, 0.05); noiseBurst(0.05, 1800, 0.07, 0.12); },
+  bell() { tone(196, 1.6, 'sine', 0.22); tone(294, 1.2, 'sine', 0.1, null, 0.02); tone(392, 0.9, 'sine', 0.05, null, 0.04); },
 };
 
 // ---------- renderer / scene ----------
@@ -400,7 +403,7 @@ function buildPorter(withPouch) {
   light.position.copy(lantern.position);
   body.add(light);
   if (withPouch) {
-    // pebble pouch at the belt — tied shut until street VIII (M4)
+    // pebble pouch at the belt — untied from street VIII (M4)
     const pouch = ball(0.13, mat(0x7a5c38, 0.95), -0.3, 0.52, 0.14);
     pouch.scale.y = 1.15;
     body.add(pouch);
@@ -695,7 +698,7 @@ function buildLevel(level) {
   // shadow alcoves: a flush dark-cobble cell with an indigo
   // border and a low eave lip at its north edge (M3 redesign —
   // the M2 recess read as furniture; this reads as a walkable
-  // cobble in shade). Inert until VII unseals in M4.
+  // cobble in shade). Live from VII (M4); inert shade before.
   for (const sh of level.shadows) {
     const { wx, wz } = cellToWorld(level, sh.x, sh.y);
     const recess = new THREE.Group();
@@ -713,7 +716,7 @@ function buildLevel(level) {
     recess.position.set(wx, 0, wz);
     levelGroup.add(recess);
   }
-  if (level.index >= 6) { // bell frame dressed from VI onward, silent until IX unseals (M4)
+  if (level.index >= 6) { // bell frame dressed from VI, tolling from IX (M4)
     // curfew bell frame east of the yard wall (street VI
     // seed): dressed and signed, silent until IX
     const { wx, wz } = cellToWorld(level, level.w - 1, 4);
@@ -742,9 +745,9 @@ function buildLevel(level) {
   // pooled vision tiles + step hints
   for (let i = 0; i < 28; i++) { // 4 watchmen x 5 lit cells + slack
     const tile = new THREE.Group();
-    const fill = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.94), MAT.vision);
+    const fill = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.94), MAT.vision.clone());
     fill.rotation.x = -Math.PI / 2;
-    const edge = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.47, 4), MAT.visionEdge);
+    const edge = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.47, 4), MAT.visionEdge.clone());
     edge.rotation.x = -Math.PI / 2; edge.rotation.z = Math.PI / 4;
     fill.renderOrder = 3; edge.renderOrder = 4;
     tile.add(fill, edge);
@@ -830,6 +833,14 @@ function refreshVision(guards) {
     const [x, y] = key.split(',').map(Number);
     const { wx, wz } = cellToWorld(level, x, y);
     visionMeshes[i].position.set(wx, 0.016, wz);
+    // Lantern light falling on an awake shadow alcove cannot
+    // catch: those tiles dim to indigo so the safe cell reads.
+    const dim = level.systems.shadow && inShadow(level, x, y);
+    const [fill, edge] = visionMeshes[i].children;
+    fill.material.color.set(dim ? 0x4a5fc0 : 0xff9a1e);
+    fill.material.opacity = dim ? 0.3 : 0.5;
+    edge.material.color.set(dim ? 0x8fa3e8 : 0xffc46b);
+    edge.material.opacity = dim ? 0.55 : 0.8;
     visionMeshes[i].visible = true;
     i++;
   }
@@ -837,7 +848,7 @@ function refreshVision(guards) {
 }
 function refreshStepHints() {
   const show = screen === 'play' && !paused && state.status === 'sneaking';
-  const legal = show ? legalActions(level, state).filter((a) => a !== WAIT) : [];
+  const legal = show ? legalActions(level, state).filter((a) => DIR_ORDER.includes(a)) : [];
   stepHints.forEach((hint, i) => {
     if (i < legal.length) {
       const d = DIRS[legal[i]];
@@ -899,9 +910,19 @@ function updateHUD() {
   $('parcel-note').textContent = `delivered ${done} / ${level.doors.length}`;
   $('stepped-note').textContent = `stepped ${state.moves}`;
   $('hint').textContent = level.hint;
+  const sys = level.systems;
+  const bellIn = bellCountdown(level, state);
   $('rule-chips').innerHTML = [
-    '? shadow alcoves · VII', '? thrown pebbles · VIII', '? curfew bell · IX',
-  ].map((c) => `<span class="rule-chip">${c}</span>`).join('');
+    sys.shadow ? 'shadow alcoves hide you'
+      : level.index > 7 ? 'shadow sleeps here' : '? shadow alcoves · VII',
+    sys.pebbles ? `pebbles ${'●'.repeat(state.pebbles)}${'○'.repeat(3 - state.pebbles)} · F throws ${DIRS[state.lastDir].name}`
+      : level.index > 8 ? 'pebbles sleep here' : '? thrown pebbles · VIII',
+    sys.bell ? (bellIn === 1 ? 'bell tolls this move' : `bell in ${bellIn} moves`)
+      : level.index > 9 ? 'bell sleeps here' : '? curfew bell · IX',
+  ].map((c, i) => `<span class="rule-chip${[sys.shadow, sys.pebbles, sys.bell][i] ? ' live' : ''}">${c}</span>`).join('');
+  const throwBtn = $('throw-btn');
+  throwBtn.classList.toggle('hidden', !sys.pebbles);
+  throwBtn.querySelector('span').textContent = `Pebble · ${state.pebbles}`;
 }
 
 // Caught wording names who moved into whom (M2 fix): 'step' is
@@ -926,12 +947,20 @@ function describeEvents(events) {
     } else if (e.type === 'caught') setReadout(caughtText(e.reason, e.phase));
     else if (e.type === 'home') setReadout(`Through the gate in ${e.moves} moves — rank ${e.rank}. The old town sleeps on.`);
     else if (e.type === 'spent') setReadout('The curfew bell tolls the last beat. The round is unfinished tonight.');
-    else if (e.type === 'wait') setReadout('You wait in the shadow of a doorway, counting his footsteps.');
+    else if (e.type === 'wait') setReadout(level.systems.shadow && inShadow(level, state.x, state.y)
+      ? 'You wait in the deep alcove shade. His lantern cannot find you here.'
+      : 'You wait in the shadow of a doorway, counting his footsteps.');
+    else if (e.type === 'throw') setReadout(e.distracted.length
+      ? `The pebble clatters ${DIRS[e.dir].name}. A watchman turns toward the noise — his round stalls a beat.`
+      : `The pebble clatters ${DIRS[e.dir].name}, unheard. ${e.pebbles} left in the pouch.`);
+    else if (e.type === 'bell') setReadout('The curfew bell tolls — every watchman halts, listening. Cross now.');
     else if (e.type === 'step') {
       const onGate = state.x === level.gate.x && state.y === level.gate.y;
       const remaining = state.delivered.filter((v) => !v).length;
       if (onGate && remaining > 0) {
         setReadout(`The gate, but ${remaining} parcel${remaining > 1 ? 's' : ''} still undelivered — the round comes first.`);
+      } else if (level.systems.shadow && inShadow(level, state.x, state.y)) {
+        setReadout('Into the alcove shade — his lantern slides over you, but keep clear of his boots.');
       } else {
         setReadout(`Softly ${DIRS[e.dir].name}, between the pools of lamplight.`);
       }
@@ -947,9 +976,13 @@ function act(action) {
   const result = step(level, state, action);
   if (result.denied) {
     sfx.denied();
-    setReadout(result.denied === 'house'
-      ? 'A shuttered house front — no way through there.'
-      : 'The old town wall. The street ends here.');
+    setReadout({
+      house: 'A shuttered house front — no way through there.',
+      edge: 'The old town wall. The street ends here.',
+      face: 'A house front in your face — no room to throw that way. Step another way first.',
+      pouch: 'The pebble pouch is empty. Timing alone must carry you now.',
+      sealed: 'Your pebble pouch stays tied until street VIII.',
+    }[result.denied] || 'No way through there.');
     const d = DIRS[action];
     if (d) {
       const startRot = porter.rotation.y;
@@ -959,18 +992,18 @@ function act(action) {
         const { wx, wz } = cellToWorld(level, before.x, before.y);
         porter.position.set(wx + d.dx * bump, 0, wz + d.dy * bump);
         porter.rotation.y = lerpAngle(startRot, targetRot, Math.min(1, k * 2));
-      }, () => { porterFacing = action; syncFigures(guardsAt(level, state.moves)); });
+      }, () => { porterFacing = action; syncFigures(guardsOf(level, state)); });
     }
     return false;
   }
   state = result.state;
-  if (action !== WAIT) porterFacing = action;
-  const fromGuards = guardsAt(level, before.moves);
-  const toGuards = guardsAt(level, state.moves);
+  if (DIRS[action]) porterFacing = action;
+  const fromGuards = guardsOf(level, before);
+  const toGuards = guardsOf(level, state);
   const fromPorter = { x: before.x, y: before.y, rot: porter.rotation.y };
   const toPorter = cellToWorld(level, state.x, state.y);
   const guardFrom = watchmen.map((w) => ({ x: w.position.x, z: w.position.z, rot: w.rotation.y }));
-  if (action === WAIT) sfx.wait(); else sfx.step();
+  if (action === WAIT) sfx.wait(); else if (action === THROW) sfx.pebble(); else sfx.step();
   addTween(0.3, (k) => {
     const e = easeOut(k);
     const from = cellToWorld(level, fromPorter.x, fromPorter.y);
@@ -1013,6 +1046,10 @@ function afterMove(events) {
       floater('Parcel delivered', door.x, door.y);
       if (e.left === 0) showBanner('Now the gate');
     }
+    if (e.type === 'throw') {
+      floater(e.distracted.length ? 'Heard that' : 'Clatter', e.landing.x, e.landing.y);
+    }
+    if (e.type === 'bell') { sfx.bell(); showBanner('The bell tolls — they halt', 1400); }
     if (e.type === 'caught') {
       sfx.caught();
       trauma = Math.min(1, trauma + 0.75);
@@ -1087,7 +1124,7 @@ function startStreet(n) {
   tweens.length = 0;
   clearTimeout(endcardTimer);
   buildLevel(level);
-  syncFigures(guardsAt(level, 0));
+  syncFigures(guardsOf(level, state));
   screen = 'play';
   $('menu').classList.add('hidden');
   $('hud').classList.remove('hidden');
@@ -1180,6 +1217,7 @@ document.addEventListener('keydown', (ev) => {
   if (paused) return;
   if (KEY_DIRS[ev.code]) { ev.preventDefault(); act(KEY_DIRS[ev.code]); }
   else if (ev.code === 'Space') { ev.preventDefault(); act(WAIT); }
+  else if (ev.code === 'KeyF') { act(THROW); }
   else if (ev.code === 'KeyR' && ev.shiftKey) {
     // Armed until any other action disarms it — no clock, so a
     // slow device never eats the second press.
@@ -1220,6 +1258,7 @@ $('play-btn').addEventListener('click', () => {
   startStreet(Number($('play-btn').dataset.street || 1));
 });
 $('wait-btn').addEventListener('click', () => act(WAIT));
+$('throw-btn').addEventListener('click', () => act(THROW));
 $('restart-btn').addEventListener('click', () => startStreet(level.index));
 $('pause-btn').addEventListener('click', () => setPaused(true));
 $('resume-btn').addEventListener('click', () => setPaused(false));
@@ -1313,7 +1352,7 @@ function animate(now) {
   // behind it, so exact cells stay readable by eye.
   {
     const figures = [{ x: state.x, y: state.y },
-      ...guardsAt(level, screen === 'menu' ? ambientPhase : state.moves)];
+      ...(screen === 'menu' ? guardsAt(level, ambientPhase) : guardsOf(level, state))];
     const fade = (entry, target) => {
       for (const m of entry.mats)
         m.opacity += (target - m.opacity) * Math.min(1, dt * 10);
@@ -1386,7 +1425,11 @@ window.__curfew = {
     caughtPhase: state.caughtPhase,
     porter: { x: state.x, y: state.y },
     delivered: state.delivered.slice(),
-    guards: guardsAt(level, screen === 'menu' ? ambientPhase : state.moves),
+    guards: screen === 'menu' ? guardsAt(level, ambientPhase) : guardsOf(level, state),
+    pebbles: state.pebbles,
+    lastDir: state.lastDir,
+    systems: { ...level.systems },
+    bellIn: bellCountdown(level, state),
     animating: tweens.length > 0,
   }),
 };

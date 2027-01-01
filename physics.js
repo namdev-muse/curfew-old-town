@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.3.0 — pure simulation.
+// Curfew in the Old Town v0.4.0 — pure simulation.
 // No DOM, no rendering, no randomness: the street grid, watchman
 // patrols, lantern vision, parcels, ranks and the exact solver
 // live here so the smoke and bot harnesses can certify every
@@ -17,7 +17,7 @@
 // inside the budget (par+4). There is no oracle: lantern cells
 // show where the watchmen can see, never where you should step.
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 export const DIRS = {
   N: { dx: 0, dy: -1, name: 'north' },
@@ -28,11 +28,20 @@ export const DIRS = {
 export const DIR_ORDER = ['N', 'E', 'S', 'W'];
 export const WAIT = '.';
 
-// Depth systems, sealed at M1 as "?" chips. Binding rules (see the
-// sprint GOAL.md): shadow alcoves wake street VII, thrown pebbles
-// VIII, the curfew bell IX, combined X–XII. Pure helpers below are
-// bound and smoke-tested now; flags stay false until M4 unseals.
-export const SYSTEMS = { shadow: false, pebbles: false, bell: false };
+// Depth systems, unsealed at M4 (binding rules in the sprint
+// GOAL.md): shadow alcoves wake street VII, thrown pebbles VIII,
+// the curfew bell IX, all three combined X–XII. SYSTEMS is the
+// global availability; each level carries its own active set in
+// level.systems (teaching streets wake one system at a time).
+export const SYSTEMS = { shadow: true, pebbles: true, bell: true };
+export function systemsFor(index) {
+  if (index === 7) return { shadow: true, pebbles: false, bell: false };
+  if (index === 8) return { shadow: false, pebbles: true, bell: false };
+  if (index === 9) return { shadow: false, pebbles: false, bell: true };
+  if (index >= 10) return { shadow: true, pebbles: true, bell: true };
+  return { shadow: false, pebbles: false, bell: false };
+}
+export const THROW = 'F';
 export const SYSTEM_WAKES = { shadow: 'VII', pebbles: 'VIII', bell: 'IX' };
 
 // --- Shadow alcoves (VII): cells marked 's' in a street map. A
@@ -86,8 +95,7 @@ export function bellTurn(moves) {
 
 // --- Street definitions. Map legend: '#' house front / town wall,
 // '.' cobbled street, 'P' porter start, 'D' parcel door, 'G' town
-// gate, 's' shadow alcove (sealed until VII; drawn as a dark
-// recess, no effect yet). Watchmen patrol fixed loops; `offset`
+// gate, 's' shadow alcove (live from VII; inert shade before). Watchmen patrol fixed loops; `offset`
 // is the loop index at move 0. Facing is the direction of the
 // next patrol step. Par/budget are solver-certified (tests/bot.js
 // re-proves them); budget = par + 4.
@@ -233,7 +241,7 @@ const STREET_DEFS = [
   },
   {
     roman: 'VII', name: 'The Shadowed Arcade', sub: 'Dark alcoves line every lane',
-    hint: 'Shade this deep should hide a man, but not tonight — the alcoves are still sealed. Cross behind him as before.',
+    hint: 'The alcoves wake tonight: stand in the dark recess and his lantern cannot catch you — but never let him step beside you.',
     seed: 'shadow',
     map: [
       '#############',
@@ -247,13 +255,13 @@ const STREET_DEFS = [
     ],
     guards: [
       { patrol: laneEW(3, 2, 7), offset: 6 },
-      { patrol: laneEW(5, 5, 10), offset: 3 },
+      { patrol: laneEW(5, 5, 10), offset: 2 },
     ],
-    par: 35, budget: 39,
+    par: 36, budget: 40,
   },
   {
     roman: 'VIII', name: 'The Gravel Court', sub: 'Loose stones underfoot — and the gate to the south-east',
-    hint: 'Gravel crunches here; your pebble pouch stays tied a little longer. The gate tonight is the far corner.',
+    hint: 'Your pebble pouch is untied: press F to throw toward your last step. A watchman who hears it turns and misses his patrol step. Three pebbles.',
     seed: 'pebble',
     map: [
       '#############',
@@ -267,15 +275,15 @@ const STREET_DEFS = [
       '#############',
     ],
     guards: [
-      { patrol: laneEW(3, 3, 9), offset: 0 },
-      { patrol: laneNS(11, 3, 6), offset: 3 },
-      { patrol: laneEW(5, 4, 9), offset: 0 },
+      { patrol: laneEW(3, 3, 9), offset: 7 },
+      { patrol: laneNS(11, 3, 6), offset: 1 },
+      { patrol: laneEW(5, 4, 9), offset: 6 },
     ],
     par: 38, budget: 42,
   },
   {
     roman: 'IX', name: 'Six Beats to the Bell', sub: 'The bell frame looms over the yard',
-    hint: 'The bell is still silent, but count in sixes anyway — its halt is coming. Three rounds, three lanterns.',
+    hint: 'The curfew bell wakes: every sixth move it tolls and the watchmen halt, listening. Count the chip, cross on the toll.',
     seed: 'bell',
     map: [
       '#############',
@@ -289,59 +297,59 @@ const STREET_DEFS = [
       '#############',
     ],
     guards: [
-      { patrol: laneEW(3, 2, 8), offset: 2 },
+      { patrol: laneEW(3, 2, 8), offset: 3 },
       { patrol: laneEW(6, 5, 11), offset: 4 },
-      { patrol: laneNS(6, 3, 6), offset: 0 },
+      { patrol: laneNS(6, 3, 6), offset: 3 },
     ],
-    par: 40, budget: 44,
+    par: 39, budget: 43,
   },
   {
     roman: 'X', name: 'Arcade and Gravel', sub: 'Four parcels where the arcade meets the court',
-    hint: 'Alcoves and gravel together, and four doors to feed. Delivery order is half the puzzle now.',
+    hint: 'Alcoves, pebbles and the bell together now. Shade to wait in, a stone to turn a lantern, a toll to cross on.',
     seed: 'shadow',
     map: [
       '###############',
       '#P..s......s.D#',
       '#....##.......#',
-      '#..s.......##.#',
+      '#..s..s....##.#',
       '#......D......#',
-      '#.##......s...#',
+      '#.##..s...s...#',
       '#....D....##..#',
       '#G......D...s.#',
       '###############',
     ],
     guards: [
       { patrol: laneEW(3, 2, 8), offset: 7 },
-      { patrol: laneEW(5, 6, 12), offset: 5 },
-      { patrol: laneNS(13, 2, 5), offset: 2 },
+      { patrol: laneEW(5, 6, 12), offset: 3 },
+      { patrol: laneNS(13, 2, 5), offset: 5 },
     ],
-    par: 46, budget: 50,
+    par: 37, budget: 41,
   },
   {
     roman: 'XI', name: 'The Tolling Arcade', sub: 'A breath before the last round',
-    hint: 'Four parcels, three lanterns, and the bell frame watching. Save your nerve for the final street.',
+    hint: 'All three tricks, and a breath before the last round. Spend pebbles only where shade and the bell cannot help.',
     seed: 'bell',
     map: [
       '###############',
       '#P.....s.....D#',
       '#..##......##.#',
-      '#.............#',
+      '#....s........#',
       '#....D....s...#',
       '#.##......##..#',
-      '#..D..........#',
+      '#..D.....s....#',
       '#G.....s...D..#',
       '###############',
     ],
     guards: [
-      { patrol: laneEW(3, 3, 9), offset: 5 },
-      { patrol: laneEW(6, 5, 12), offset: 6 },
-      { patrol: laneNS(7, 3, 6), offset: 0 },
+      { patrol: laneEW(3, 3, 9), offset: 11 },
+      { patrol: laneEW(6, 5, 12), offset: 10 },
+      { patrol: laneNS(7, 3, 6), offset: 2 },
     ],
-    par: 44, budget: 48,
+    par: 39, budget: 43,
   },
   {
     roman: 'XII', name: 'The Last Round Before Dawn', sub: 'Five parcels, four watchmen, one gate',
-    hint: 'Every lane watched, every alcove sealed, dawn coming. This is the round the log will remember.',
+    hint: 'Every lane watched, dawn coming. Shade, stone and bell — this is the round the log will remember.',
     seed: 'shadow',
     map: [
       '###############',
@@ -349,18 +357,18 @@ const STREET_DEFS = [
       '#....##....##.#',
       '#..s..........#',
       '#.##..D....s..#',
-      '#......##.....#',
-      '#..D......s.D.#',
+      '#......##...s.#',
+      '#..Ds.....s.D.#',
       '#G.....D......#',
       '###############',
     ],
     guards: [
-      { patrol: laneEW(3, 2, 8), offset: 5 },
-      { patrol: laneEW(5, 9, 13), offset: 2 },
-      { patrol: laneNS(13, 2, 5), offset: 0 },
-      { patrol: laneNS(4, 4, 7), offset: 0 },
+      { patrol: laneEW(3, 2, 8), offset: 2 },
+      { patrol: laneEW(5, 9, 13), offset: 6 },
+      { patrol: laneNS(13, 2, 5), offset: 5 },
+      { patrol: laneNS(4, 4, 7), offset: 5 },
     ],
-    par: 51, budget: 55,
+    par: 49, budget: 53,
   },
 ];
 
@@ -374,11 +382,11 @@ export const LEVELS = STREET_DEFS.map((def, i) => ({
     offset: g.offset,
   })),
   par: def.par, budget: def.budget,
-  systems: { ...SYSTEMS },
+  systems: systemsFor(i + 1),
 }));
 
-// All twelve streets are built (M3); the depth systems they
-// anticipate stay sealed until M4 unseals them street by street.
+// All twelve streets are built; depth systems unsealed at M4
+// street by street (VII/VIII/IX teach, X–XII combine).
 export const SEALED_STREETS = [];
 
 export function isWall(level, x, y) {
@@ -429,16 +437,38 @@ export function visionCells(level, guard) {
 
 // Why the porter at (x,y) is caught by these watchmen, or null.
 // Reasons: 'watchman' (same cell), 'adjacent' (beside him),
-// 'lantern' (in the throw ahead). Shadow (VII, sealed) will one
-// day forgive 'lantern'; it never forgives the other two.
+// 'lantern' (in the throw ahead). Where shadow alcoves are awake
+// (VII, X–XII) a porter standing in shadow is forgiven 'lantern'
+// only — adjacent and watchman still catch.
 export function caughtBy(level, x, y, guards) {
+  const shadowed = level.systems?.shadow && inShadow(level, x, y);
   for (let i = 0; i < guards.length; i++) {
     const g = guards[i];
     if (g.x === x && g.y === y) return { guard: i, reason: 'watchman' };
     if (Math.abs(g.x - x) + Math.abs(g.y - y) === 1) return { guard: i, reason: 'adjacent' };
-    if (visionCells(level, g).has(x + ',' + y)) return { guard: i, reason: 'lantern' };
+    if (!shadowed && visionCells(level, g).has(x + ',' + y)) return { guard: i, reason: 'lantern' };
   }
   return null;
+}
+
+// Facing of a patrol at loop index idx: direction of next step.
+function patrolFacing(level, gi, idx) {
+  const g = level.guards[gi];
+  const pos = g.patrol[idx % g.patrol.length];
+  const next = g.patrol[(idx + 1) % g.patrol.length];
+  return DIR_ORDER.find(
+    (d) => pos.x + DIRS[d].dx === next.x && pos.y + DIRS[d].dy === next.y) || 'S';
+}
+
+// Live watchmen from a state: patrol index + facing are state now
+// (pebbles turn a man and stall his loop; the bell halts all), so
+// position is no longer a pure function of moves. guardsAt(level,
+// moves) above remains the undisturbed patrol, for the menu.
+export function guardsOf(level, state) {
+  return state.guards.map((g, i) => {
+    const pos = level.guards[i].patrol[g.idx];
+    return { x: pos.x, y: pos.y, facing: g.facing, distracted: !!g.distractedTo };
+  });
 }
 
 export function initialState(level) {
@@ -450,6 +480,13 @@ export function initialState(level) {
     rank: null,
     caughtReason: null,
     caughtPhase: null, // 'step' | 'patrol' — who moved into whom
+    lastDir: 'E', // pebble throw direction; east at street start
+    pebbles: level.systems?.pebbles ? PEBBLES_PER_STREET : 0,
+    guards: level.guards.map((g, i) => ({
+      idx: g.offset % g.patrol.length,
+      facing: patrolFacing(level, i, g.offset),
+      distractedTo: null, // facing a heard pebble; misses next patrol step
+    })),
   };
 }
 
@@ -460,18 +497,46 @@ export function rankFor(level, moves) {
   return null;
 }
 
-// One porter action: 'N'|'E'|'S'|'W'|'.' (wait). Pure: returns
+// One porter action: 'N'|'E'|'S'|'W'|'.' (wait)|'F' (throw a
+// pebble toward lastDir, where pebbles are awake). Pure: returns
 // { state, events, denied }. A denied step (house front / town
-// wall) costs no move and the watchmen do not advance. Resolution
-// order: porter steps → delivery → caught check against the
-// watchmen as they stand → home check (all delivered + on gate,
-// before the watchmen move) → watchmen patrol one cell → caught
-// check again → spent check.
+// wall / wall in the face / empty pouch / sealed system) costs no
+// move and the watchmen do not advance. Resolution order (binding,
+// GOAL.md): porter steps/waits/throws → delivery → caught check
+// against the watchmen as they stand → home check (all delivered
+// + on gate, before the watchmen move; no bell tolls on the move
+// that reaches the gate) → bell check → watchmen patrol (or halt
+// on the toll, or turn toward a heard pebble and miss the step) →
+// caught check again → spent check. A pebble heard on a bell beat
+// is not forgotten: the turn is owed on the next patrol beat.
 export function step(level, state, action) {
   if (state.status !== 'sneaking') return { state, events: [], denied: 'over' };
   const events = [];
   let { x, y } = state;
-  if (action !== WAIT) {
+  let lastDir = state.lastDir;
+  let pebbles = state.pebbles;
+  let guards = state.guards.map((g) => ({ ...g }));
+  if (action === THROW) {
+    if (!level.systems?.pebbles) {
+      return { state, events: [{ type: 'denied', reason: 'sealed', dir: lastDir }], denied: 'sealed' };
+    }
+    if (pebbles <= 0) {
+      return { state, events: [{ type: 'denied', reason: 'pouch', dir: lastDir }], denied: 'pouch' };
+    }
+    const toss = pebbleThrow(level, state, lastDir, guardsOf(level, state));
+    if (!toss) {
+      return { state, events: [{ type: 'denied', reason: 'face', dir: lastDir }], denied: 'face' };
+    }
+    pebbles -= 1;
+    for (const gi of toss.distracted) {
+      const pos = level.guards[gi].patrol[guards[gi].idx];
+      guards[gi].distractedTo = faceToward(pos, toss.landing);
+    }
+    events.push({
+      type: 'throw', dir: lastDir, landing: toss.landing,
+      distracted: toss.distracted.slice(), pebbles,
+    });
+  } else if (action !== WAIT) {
     const d = DIRS[action];
     if (!d) return { state, events: [], denied: 'unknown' };
     const nx = x + d.dx, ny = y + d.dy;
@@ -481,7 +546,7 @@ export function step(level, state, action) {
     if (isWall(level, nx, ny)) {
       return { state, events: [{ type: 'denied', reason: 'house', dir: action }], denied: 'house' };
     }
-    x = nx; y = ny;
+    x = nx; y = ny; lastDir = action;
     events.push({ type: 'step', dir: action, to: { x, y } });
   } else {
     events.push({ type: 'wait', at: { x, y } });
@@ -494,8 +559,8 @@ export function step(level, state, action) {
       events.push({ type: 'delivered', door: i, left: delivered.filter((v) => !v).length });
     }
   });
-  const base = { ...state, x, y, delivered, moves };
-  const caughtNow = caughtBy(level, x, y, guardsAt(level, state.moves));
+  const base = { ...state, x, y, delivered, moves, lastDir, pebbles, guards };
+  const caughtNow = caughtBy(level, x, y, guardsOf(level, base));
   if (caughtNow) {
     events.push({ type: 'caught', ...caughtNow, phase: 'step' });
     return { state: { ...base, status: 'caught', caughtReason: caughtNow.reason, caughtPhase: 'step' }, events, denied: null };
@@ -505,16 +570,29 @@ export function step(level, state, action) {
     events.push({ type: 'home', moves, rank });
     return { state: { ...base, status: 'home', rank }, events, denied: null };
   }
-  const caughtAfter = caughtBy(level, x, y, guardsAt(level, moves));
+  // Watchmen beat: bell halt > pebble turn > patrol step.
+  const tolls = !!(level.systems?.bell && bellTurn(moves));
+  if (tolls) events.push({ type: 'bell', moves });
+  guards = guards.map((g, i) => {
+    if (tolls) return g; // halt: hold cell and facing, listening
+    if (g.distractedTo) {
+      events.push({ type: 'distracted', guard: i, facing: g.distractedTo });
+      return { idx: g.idx, facing: g.distractedTo, distractedTo: null };
+    }
+    const idx = (g.idx + 1) % level.guards[i].patrol.length;
+    return { idx, facing: patrolFacing(level, i, idx), distractedTo: null };
+  });
+  const after = { ...base, guards };
+  const caughtAfter = caughtBy(level, x, y, guardsOf(level, after));
   if (caughtAfter) {
     events.push({ type: 'caught', ...caughtAfter, phase: 'patrol' });
-    return { state: { ...base, status: 'caught', caughtReason: caughtAfter.reason, caughtPhase: 'patrol' }, events, denied: null };
+    return { state: { ...after, status: 'caught', caughtReason: caughtAfter.reason, caughtPhase: 'patrol' }, events, denied: null };
   }
   if (moves >= level.budget) {
     events.push({ type: 'spent', moves });
-    return { state: { ...base, status: 'spent' }, events, denied: null };
+    return { state: { ...after, status: 'spent' }, events, denied: null };
   }
-  return { state: base, events, denied: null };
+  return { state: after, events, denied: null };
 }
 
 export function legalActions(level, state) {
@@ -525,41 +603,104 @@ export function legalActions(level, state) {
     if (!isWall(level, nx, ny)) acts.push(d);
   }
   acts.push(WAIT);
+  if (level.systems?.pebbles && state.pebbles > 0 &&
+      pebbleThrow(level, state, state.lastDir, guardsOf(level, state))) {
+    acts.push(THROW);
+  }
   return acts;
 }
 
-// Exact BFS over (porter cell, delivered mask, guard phase).
-// Guard phase is moves modulo the lcm of patrol lengths, so the
-// state space is finite and BFS proves par. Returns { par, line }
-// with line a string of N/E/S/W/. actions, or null if unwinnable.
-function lcm(a, b) { return (a / gcd(a, b)) * b; }
-function gcd(a, b) { return b ? gcd(b, a % b) : a; }
+// Moves until the next bell toll (for the countdown chip), or
+// null where the bell is not awake.
+export function bellCountdown(level, state) {
+  if (!level.systems?.bell) return null;
+  return BELL_EVERY - (state.moves % BELL_EVERY);
+}
 
-export function solve(level) {
-  const period = level.guards.reduce((acc, g) => lcm(acc, g.patrol.length), 1);
-  const start = initialState(level);
+// Exact A* over (porter cell, delivered mask, per-guard patrol
+// index/facing/distraction, pebbles left, last step direction,
+// moves mod 6 for the bell). Finite state, admissible heuristic
+// (shortest Manhattan route through the undelivered doors to the
+// gate, ignoring walls and watchmen), so the first home state
+// popped proves par. Returns { par, line } with line a string of
+// N/E/S/W/./F actions, or null if unwinnable. `override` merges
+// into level.systems — the ablation switch: solve(level,
+// { shadow: false }) proves what the street costs with that
+// system put back to sleep. Throws no watchman hears are pruned:
+// waiting dominates them exactly (same beat, pouch unspent).
+export function solve(level, override = null) {
+  const lv = override
+    ? { ...level, systems: { ...level.systems, ...override } }
+    : level;
+  const wide = { ...lv, budget: Number.MAX_SAFE_INTEGER };
+  const manh = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  const heuristic = (s) => {
+    const left = lv.doors.filter((d, i) => !s.delivered[i]);
+    if (!left.length) return manh(s, lv.gate);
+    // exact TSP over <=5 doors, Manhattan legs
+    let best = Infinity;
+    const permute = (rest, at, acc) => {
+      if (acc >= best) return;
+      if (!rest.length) { best = Math.min(best, acc + manh(at, lv.gate)); return; }
+      rest.forEach((d, i) => permute(
+        rest.filter((_, j) => j !== i), d, acc + manh(at, d)));
+    };
+    permute(left, s, 0);
+    return best;
+  };
   const key = (s) =>
     s.x + ',' + s.y + '|' + s.delivered.map((v) => (v ? 1 : 0)).join('') +
-    '|' + (s.moves % period);
-  const seen = new Map([[key(start), '']]);
-  let frontier = [start];
-  // Solver ignores the budget: par is the true optimum, budget is
-  // derived from it. Temporarily widen so step() never says spent.
-  const wide = { ...level, budget: Number.MAX_SAFE_INTEGER };
-  while (frontier.length) {
-    const next = [];
-    for (const s of frontier) {
-      const line = seen.get(key(s));
-      for (const a of [...DIR_ORDER, WAIT]) {
-        const r = step(wide, s, a);
-        if (r.denied) continue;
-        if (r.state.status === 'home') return { par: r.state.moves, line: line + a };
-        if (r.state.status !== 'sneaking') continue;
-        const k = key(r.state);
-        if (!seen.has(k)) { seen.set(k, line + a); next.push(r.state); }
+    '|' + s.guards.map((g) => g.idx + g.facing + (g.distractedTo || '-')).join(',') +
+    (lv.systems.pebbles ? '|' + s.pebbles + s.lastDir : '') +
+    (lv.systems.bell ? '|' + (s.moves % BELL_EVERY) : '');
+  const start = initialState(lv);
+  const bestG = new Map([[key(start), 0]]);
+  // binary heap by f, ties to the deeper node
+  const heap = [{ s: start, line: '', f: heuristic(start), g: 0 }];
+  const push = (node) => {
+    heap.push(node);
+    let i = heap.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heap[p].f < heap[i].f || (heap[p].f === heap[i].f && heap[p].g >= heap[i].g)) break;
+      [heap[p], heap[i]] = [heap[i], heap[p]]; i = p;
+    }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      let i = 0;
+      for (;;) {
+        let m = i;
+        const l = 2 * i + 1, r = l + 1;
+        if (l < heap.length && (heap[l].f < heap[m].f ||
+            (heap[l].f === heap[m].f && heap[l].g > heap[m].g))) m = l;
+        if (r < heap.length && (heap[r].f < heap[m].f ||
+            (heap[r].f === heap[m].f && heap[r].g > heap[m].g))) m = r;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]]; i = m;
       }
     }
-    frontier = next;
+    return top;
+  };
+  while (heap.length) {
+    const { s, line, g } = pop();
+    if (g > (bestG.get(key(s)) ?? Infinity)) continue;
+    if (s.status === 'home') return { par: s.moves, line };
+    for (const a of [...DIR_ORDER, WAIT, THROW]) {
+      if (a === THROW) {
+        if (!lv.systems.pebbles || s.pebbles <= 0) continue;
+        const toss = pebbleThrow(lv, s, s.lastDir, guardsOf(lv, s));
+        if (!toss || !toss.distracted.length) continue;
+      }
+      const r = step(wide, s, a);
+      if (r.denied || r.state.status === 'caught' || r.state.status === 'spent') continue;
+      const k = key(r.state);
+      if (r.state.moves >= (bestG.get(k) ?? Infinity)) continue;
+      bestG.set(k, r.state.moves);
+      push({ s: r.state, line: line + a, g: r.state.moves, f: r.state.moves + heuristic(r.state) });
+    }
   }
   return null;
 }

@@ -27,6 +27,14 @@ fixed patrol loop.
   cross behind him, or on his turn, never on his straight.
 - Par is the solver-optimal number of moves. Rank **S** at par,
   **A** at par+2, **B** inside the budget (par+4).
+- From street VII the old town's tricks wake one at a time:
+  **shadow alcoves** (VII — stand in the dark recess and the
+  lantern cannot catch you, though his boots still can),
+  **thrown pebbles** (VIII — **F** throws toward your last
+  step; a watchman who hears it turns and misses his patrol
+  step; three per street), and the **curfew bell** (IX — every
+  sixth move it tolls and every watchman halts, listening).
+  Streets X–XII combine all three.
 - **Shift+R** twice walks the street anew · **P** rest ·
   **M** sound · **Esc** notice board.
 
@@ -42,27 +50,22 @@ fixed patrol loop.
 | IV | Under the Eaves | 2 | 1 | 21 | 25 |
 | V | The Cooper's Yard | 3 | 3 | 29 | 33 |
 | VI | The Bell Yard | 3 | 3 | 37 | 41 |
-| VII | The Shadowed Arcade | 3 | 2 | 35 | 39 |
+| VII | The Shadowed Arcade | 3 | 2 | 36 | 40 |
 | VIII | The Gravel Court | 3 | 3 | 38 | 42 |
-| IX | Six Beats to the Bell | 3 | 3 | 40 | 44 |
-| X | Arcade and Gravel | 4 | 3 | 46 | 50 |
-| XI | The Tolling Arcade | 4 | 3 | 44 | 48 |
-| XII | The Last Round Before Dawn | 5 | 4 | 51 | 55 |
+| IX | Six Beats to the Bell | 3 | 3 | 39 | 43 |
+| X | Arcade and Gravel | 4 | 3 | 37 | 41 |
+| XI | The Tolling Arcade | 4 | 3 | 39 | 43 |
+| XII | The Last Round Before Dawn | 5 | 4 | 49 | 53 |
 
-Every street is solver-certified: an exact BFS over porter cell,
-delivered parcels and patrol phase proves par, the solver line
-clears at rank S, a greedy straight-to-the-door porter is caught
-on every street, random legal stepping wins 0 of 2000 seeded
-trials per street, and waiting forever never wins.
-
-All twelve streets are open. The depth systems are already in
-the world as geometry — shadow alcoves lining the arcade
-streets, a tied pebble pouch on the porter's belt, the silent
-bell frame over the yard — but still sealed, visible as "?"
-chips in the log, until they wake street by street:
-**shadow alcoves** (VII — unseen inside the lantern throw),
-**thrown pebbles** (VIII — turn a watchman's head), and the
-**curfew bell** (IX — every sixth beat the patrols halt).
+Every street is solver-certified: an exact A* over porter cell,
+delivered parcels, watchman patrol/facing/distraction, pebbles
+and bell phase proves par, the solver line clears at rank S, a
+greedy straight-to-the-door porter fails on every street, random
+legal stepping wins 0 of 2000 seeded trials per street, and
+waiting forever never wins. Ablation proves every awake system
+load-bearing: put shadow, pebbles or bell back to sleep on
+streets VII–XII and par rises on every street (on IX the street
+is unwinnable without the bell at all).
 
 ## Tech
 

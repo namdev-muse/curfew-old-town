@@ -6,7 +6,7 @@
 <title>Curfew in the Old Town</title>
 <meta name="description" content="A 3D moonlit stealth puzzle. Step the night porter through the old town, deliver every parcel to its marked door, and reach the gate before the watchmen's lanterns find you.">
 <link rel="icon" href="favicon.svg">
-<link rel="stylesheet" href="style.css?v=0.3.0">
+<link rel="stylesheet" href="style.css?v=0.4.0">
 <script type="importmap">
 { "imports": {
   "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
@@ -49,6 +49,7 @@
 
   <nav id="controls" aria-label="Porter controls">
     <button id="wait-btn" class="notice-btn" title="Wait a beat (Space)"><span>Wait</span><kbd>Space</kbd></button>
+    <button id="throw-btn" class="notice-btn hidden" title="Throw a pebble toward your last step (F)"><span>Pebble · 3</span><kbd>F</kbd></button>
     <button id="restart-btn" class="notice-btn" title="Walk the street anew (Shift+R twice)"><span>Anew</span><kbd>⇧R</kbd></button>
     <button id="pause-btn" class="notice-btn" title="Rest in a doorway (P)"><span>Rest</span><kbd>P</kbd></button>
     <button id="mute-btn" class="notice-btn" title="Sound (M)"><span>Sound</span><kbd>M</kbd></button>
@@ -108,10 +109,10 @@
       <label>Sound <input id="set-volume" type="range" min="0" max="100" value="70"></label>
     </div>
     <p id="menu-keys">Arrows / WASD or click a neighbouring cobble to step ·
-    Space waits a beat · Shift+R twice walks anew · P rest · M sound · Esc notices</p>
+    Space waits a beat · F throws a pebble (from VIII) · Shift+R twice walks anew · P rest · M sound · Esc notices</p>
   </section>
 </div>
 
-<script type="module" src="game.js?v=0.3.0"></script>
+<script type="module" src="game.js?v=0.4.0"></script>
 </body>
 </html>
