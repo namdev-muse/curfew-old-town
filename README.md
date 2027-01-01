@@ -30,7 +30,7 @@ fixed patrol loop.
 - **Shift+R** twice walks the street anew · **P** rest ·
   **M** sound · **Esc** notice board.
 
-![Street I — one parcel, one watchman](docs/screenshots/street1.png)
+![Street XII — five parcels, four watchmen](docs/screenshots/street12.png)
 
 ## Streets
 
@@ -42,7 +42,12 @@ fixed patrol loop.
 | IV | Under the Eaves | 2 | 1 | 21 | 25 |
 | V | The Cooper's Yard | 3 | 3 | 29 | 33 |
 | VI | The Bell Yard | 3 | 3 | 37 | 41 |
-| VII–XII | Sealed by curfew | — | — | — | — |
+| VII | The Shadowed Arcade | 3 | 2 | 35 | 39 |
+| VIII | The Gravel Court | 3 | 3 | 38 | 42 |
+| IX | Six Beats to the Bell | 3 | 3 | 40 | 44 |
+| X | Arcade and Gravel | 4 | 3 | 46 | 50 |
+| XI | The Tolling Arcade | 4 | 3 | 44 | 48 |
+| XII | The Last Round Before Dawn | 5 | 4 | 51 | 55 |
 
 Every street is solver-certified: an exact BFS over porter cell,
 delivered parcels and patrol phase proves par, the solver line
@@ -50,10 +55,11 @@ clears at rank S, a greedy straight-to-the-door porter is caught
 on every street, random legal stepping wins 0 of 2000 seeded
 trials per street, and waiting forever never wins.
 
-The seeds are already in the world: shadow recesses under the
-eaves on IV, a tied pebble pouch on the porter's belt from V,
-and the silent bell frame over VI. Sealed for later streets,
-visible as "?" chips in the log:
+All twelve streets are open. The depth systems are already in
+the world as geometry — shadow alcoves lining the arcade
+streets, a tied pebble pouch on the porter's belt, the silent
+bell frame over the yard — but still sealed, visible as "?"
+chips in the log, until they wake street by street:
 **shadow alcoves** (VII — unseen inside the lantern throw),
 **thrown pebbles** (VIII — turn a watchman's head), and the
 **curfew bell** (IX — every sixth beat the patrols halt).

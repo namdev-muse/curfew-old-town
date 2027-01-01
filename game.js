@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.2.0 — 3D moonlit stealth puzzle.
+// Curfew in the Old Town v0.3.0 — 3D moonlit stealth puzzle.
 // Step the night porter one cobble at a time, deliver every parcel
 // to its marked door, reach the town gate, and stay out of the
 // watchmen's lantern light. Three.js 0.160.0 via unpkg import map;
@@ -8,7 +8,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   VERSION, LEVELS, SEALED_STREETS, DIRS, DIR_ORDER, WAIT,
   initialState, step, guardsAt, visionCells, legalActions,
-} from './physics.js?v=0.2.0';
+} from './physics.js?v=0.3.0';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -187,12 +187,14 @@ const MAT = {
       grad.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = grad; ctx.fillRect(0, 0, s, s);
     }) }),
+  // depthTest off (M3 readability): a lantern-lit cobble behind a
+  // stall must still read as lit — exact cells over realism.
   vision: new THREE.MeshBasicMaterial({
-    color: 0xff9a1e, transparent: true, opacity: 0.42, depthWrite: false }),
+    color: 0xff9a1e, transparent: true, opacity: 0.38, depthWrite: false, depthTest: false }),
   visionEdge: new THREE.MeshBasicMaterial({
-    color: 0xffc46b, transparent: true, opacity: 0.75, depthWrite: false }),
+    color: 0xffc46b, transparent: true, opacity: 0.75, depthWrite: false, depthTest: false }),
   stepHint: new THREE.MeshBasicMaterial({
-    color: 0xdfe8ff, transparent: true, opacity: 0.16, depthWrite: false }),
+    color: 0xdfe8ff, transparent: true, opacity: 0.16, depthWrite: false, depthTest: false }),
   doorRing: new THREE.MeshBasicMaterial({
     color: 0xe8b64c, transparent: true, opacity: 0.85, depthWrite: false }),
 };
@@ -328,12 +330,22 @@ function buildLantern(scale = 1) {
 // depthTest off + high renderOrder: it stays readable even when a
 // market stall hides the figure itself (M1 playtest caveat).
 function cellRing(color) {
+  const g = new THREE.Group();
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.46, 32),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.03;
   ring.renderOrder = 6;
-  return ring;
+  g.add(ring);
+  // a faint plumb-line from ring to shoulders, so the eye can
+  // always pair a figure with its cobble even behind a stall
+  // canopy or a foreground roof (M2 readability NO-GO fix)
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.45, 8),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false }));
+  beam.position.y = 0.75;
+  beam.renderOrder = 6;
+  g.add(beam);
+  return g;
 }
 function buildPorter(withPouch) {
   const g = new THREE.Group();
@@ -441,6 +453,7 @@ let visionMeshes = [];
 let stepHints = [];
 let lampLights = [];
 let stallAwnings = [];
+let foregroundHouses = [];
 
 function cellToWorld(level, x, y) {
   return { wx: x - (level.w - 1) / 2, wz: y - (level.h - 1) / 2 };
@@ -451,31 +464,42 @@ function buildHouse(level, x, y) {
   const v = hash(x * 31 + y * 57);
   const onSouth = y === level.h - 1;
   const onNorth = y === 0;
-  const hgt = onSouth ? 0.95 + v * 0.35 : onNorth ? 2.1 + v * 0.9 : 1.5 + v * 0.8;
-  const body = box(0.98, hgt, 0.98, PLASTER[Math.floor(v * PLASTER.length)], 0, hgt / 2, 0);
+  // South row is a dollhouse cutaway (M3 readability): low
+  // foreground houses that fade further when a figure walks the
+  // row behind them, so the south cobbles and gate cell are
+  // never hidden. Materials are cloned so fading is per-house.
+  const fadeMats = [];
+  const own = (m) => {
+    if (!onSouth) return m;
+    const c = m.clone(); c.transparent = true; fadeMats.push(c); return c;
+  };
+  const hgt = onSouth ? 0.6 + v * 0.22 : onNorth ? 2.1 + v * 0.9 : 1.5 + v * 0.8;
+  const body = box(0.98, hgt, 0.98, own(PLASTER[Math.floor(v * PLASTER.length)]), 0, hgt / 2, 0);
   g.add(body);
   // timber framing
-  g.add(box(1.0, 0.07, 1.0, MAT.timberDark, 0, hgt - 0.04, 0));
-  g.add(box(1.0, 0.06, 1.0, MAT.timberDark, 0, 0.06, 0));
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(0.82, 0.62, 4), v > 0.5 ? MAT.slate : MAT.slate2);
-  roof.position.y = hgt + 0.3; roof.rotation.y = Math.PI / 4;
+  g.add(box(1.0, 0.07, 1.0, own(MAT.timberDark), 0, hgt - 0.04, 0));
+  g.add(box(1.0, 0.06, 1.0, own(MAT.timberDark), 0, 0.06, 0));
+  const roofH = onSouth ? 0.4 : 0.62;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(0.82, roofH, 4), own(v > 0.5 ? MAT.slate : MAT.slate2));
+  roof.position.y = hgt + roofH / 2 - 0.02; roof.rotation.y = Math.PI / 4;
   roof.castShadow = true; roof.receiveShadow = true;
   g.add(roof);
-  if (v > 0.35) g.add(box(0.18, 0.5, 0.18, MAT.stone, 0.26, hgt + 0.42, -0.2));
+  if (v > 0.35 && !onSouth) g.add(box(0.18, 0.5, 0.18, MAT.stone, 0.26, hgt + 0.42, -0.2));
+  g.userData.fadeMats = fadeMats;
   // windows on the street-facing side (south face for north houses,
   // north face for south houses, inward for side houses)
   const face = onSouth ? -1 : 1;
-  const rows = hgt > 1.9 ? [0.62, 1.45] : [0.58];
+  const rows = hgt > 1.9 ? [0.62, 1.45] : onSouth ? [0.36] : [0.58];
   for (const wy of rows) {
     for (const wx of [-0.24, 0.24]) {
       const lit = hash(x * 13 + y * 7 + wx * 10 + wy) > 0.42;
       const win = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.3),
-        lit ? MAT.windowLit : MAT.windowDark);
+        own(lit ? MAT.windowLit : MAT.windowDark));
       if (x === 0) { win.position.set(0.5, wy, wx); win.rotation.y = Math.PI / 2; }
       else if (x === level.w - 1) { win.position.set(-0.5, wy, wx); win.rotation.y = -Math.PI / 2; }
       else { win.position.set(wx, wy, face * 0.5); if (face < 0) win.rotation.y = Math.PI; }
       g.add(win);
-      const sill = box(0.26, 0.04, 0.05, MAT.timber, 0, 0, 0);
+      const sill = box(0.26, 0.04, 0.05, own(MAT.timber), 0, 0, 0);
       sill.position.copy(win.position);
       sill.position.y -= 0.18;
       if (x === 0 || x === level.w - 1) { sill.rotation.y = Math.PI / 2; }
@@ -488,8 +512,10 @@ function buildHouse(level, x, y) {
 function buildStall(x, y) {
   const g = new THREE.Group();
   const v = hash(x * 41 + y * 19);
-  g.add(box(0.86, 0.5, 0.7, MAT.timber, 0, 0.25, 0));
-  g.add(box(0.92, 0.07, 0.76, MAT.timberDark, 0, 0.53, 0));
+  const counterMat = MAT.timber.clone(); counterMat.transparent = true;
+  const counterTopMat = MAT.timberDark.clone(); counterTopMat.transparent = true;
+  g.add(box(0.86, 0.5, 0.7, counterMat, 0, 0.25, 0));
+  g.add(box(0.92, 0.07, 0.76, counterTopMat, 0, 0.53, 0));
   for (const [sx, sz] of [[-0.4, -0.32], [0.4, -0.32], [-0.4, 0.32], [0.4, 0.32]]) {
     g.add(cyl(0.035, 0.035, 0.95, MAT.timber, sx, 0.48, sz, 8));
   }
@@ -501,6 +527,7 @@ function buildStall(x, y) {
   awning.rotation.x = 0.22;
   g.add(awning);
   g.userData.awningMat = awningMat;
+  g.userData.fadeMats = [awningMat, counterMat, counterTopMat];
   // wares: crates, sacks, barrels
   g.add(box(0.3, 0.26, 0.3, MAT.parcel, -0.22, 0.7, 0.08));
   g.add(ball(0.17, mat(0x8a7a52, 0.95), 0.2, 0.68, -0.05));
@@ -535,9 +562,10 @@ function buildDoorProp() {
   parcel.scale.setScalar(1.18);
   g.add(parcel);
   const cellMark = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 4),
-    new THREE.MeshBasicMaterial({ color: 0xe8b64c, transparent: true, opacity: 0.85, depthWrite: false }));
+    new THREE.MeshBasicMaterial({ color: 0xe8b64c, transparent: true, opacity: 0.85, depthWrite: false, depthTest: false }));
   cellMark.rotation.x = -Math.PI / 2; cellMark.rotation.z = Math.PI / 4;
   cellMark.position.y = 0.018;
+  cellMark.renderOrder = 5;
   g.add(cellMark);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.44, 28), MAT.doorRing);
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.021;
@@ -570,9 +598,16 @@ function buildGateProp() {
   const lampR = buildLantern(1.0); lampR.position.set(0.52, 1.72, 0.02);
   g.add(lampL, lampR);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.47, 28),
-    new THREE.MeshBasicMaterial({ color: 0x9fb4e8, transparent: true, opacity: 0.8, depthWrite: false }));
+    new THREE.MeshBasicMaterial({ color: 0x9fb4e8, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.021;
+  ring.renderOrder = 5;
   g.add(ring);
+  const cellMark = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 4),
+    new THREE.MeshBasicMaterial({ color: 0x9fb4e8, transparent: true, opacity: 0.7, depthWrite: false, depthTest: false }));
+  cellMark.rotation.x = -Math.PI / 2; cellMark.rotation.z = Math.PI / 4;
+  cellMark.position.y = 0.018;
+  cellMark.renderOrder = 5;
+  g.add(cellMark);
   g.userData = { barsL, barsR, ring, lampL, lampR };
   return g;
 }
@@ -598,7 +633,7 @@ function buildLevel(level) {
   }
   levelGroup = new THREE.Group();
   scene.add(levelGroup);
-  doorProps = []; watchmen = []; visionMeshes = []; stepHints = []; lampLights = []; stallAwnings = [];
+  doorProps = []; watchmen = []; visionMeshes = []; stepHints = []; lampLights = []; stallAwnings = []; foregroundHouses = [];
 
   const slab = box(level.w + 0.7, 0.34, level.h + 0.7, MAT.slabSide, 0, -0.18, 0);
   slab.castShadow = false;
@@ -619,7 +654,9 @@ function buildLevel(level) {
     const prop = border ? buildHouse(level, wall.x, wall.y) : buildStall(wall.x, wall.y);
     prop.position.set(wx, 0, wz);
     levelGroup.add(prop);
-    if (!border) stallAwnings.push({ mat: prop.userData.awningMat, x: wall.x, y: wall.y });
+    if (!border) stallAwnings.push({ mats: prop.userData.fadeMats, x: wall.x, y: wall.y });
+    if (border && wall.y === level.h - 1 && prop.userData.fadeMats)
+      foregroundHouses.push({ mats: prop.userData.fadeMats, x: wall.x, y: wall.y });
   }
   // street lamps at two inside corners
   for (const [lx, ly] of [[1, 1], [level.w - 2, level.h - 2]]) {
@@ -643,24 +680,28 @@ function buildLevel(level) {
     gateProp.position.set(wx, 0, wz);
     levelGroup.add(gateProp);
   }
-  // shadow alcoves (street IV seed): dark recesses under eaves,
-  // inert until VII — drawn so the eye learns them early
+  // shadow alcoves: a flush dark-cobble cell with an indigo
+  // border and a low eave lip at its north edge (M3 redesign —
+  // the M2 recess read as furniture; this reads as a walkable
+  // cobble in shade). Inert until VII unseals in M4.
   for (const sh of level.shadows) {
     const { wx, wz } = cellToWorld(level, sh.x, sh.y);
     const recess = new THREE.Group();
-    const shade = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.94),
-      new THREE.MeshBasicMaterial({ color: 0x0a0d26, transparent: true, opacity: 0.72, depthWrite: false }));
+    const shade = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96),
+      new THREE.MeshBasicMaterial({ color: 0x10163c, transparent: true, opacity: 0.8, depthWrite: false }));
     shade.rotation.x = -Math.PI / 2; shade.position.y = 0.012;
+    shade.renderOrder = 2;
     recess.add(shade);
-    const eave = box(1.0, 0.05, 0.42, MAT.slate, 0, 1.06, -0.3);
-    eave.rotation.x = 0.34;
-    recess.add(eave);
-    recess.add(box(0.07, 1.0, 0.07, MAT.timber, -0.44, 0.5, -0.44));
-    recess.add(box(0.07, 1.0, 0.07, MAT.timber, 0.44, 0.5, -0.44));
+    const border = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.5, 4),
+      new THREE.MeshBasicMaterial({ color: 0x5a6fc0, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }));
+    border.rotation.x = -Math.PI / 2; border.rotation.z = Math.PI / 4;
+    border.position.y = 0.02;
+    border.renderOrder = 5;
+    recess.add(border);
     recess.position.set(wx, 0, wz);
     levelGroup.add(recess);
   }
-  if (level.seed === 'bell') {
+  if (level.index >= 6) { // bell frame dressed from VI onward, silent until IX unseals (M4)
     // curfew bell frame east of the yard wall (street VI
     // seed): dressed and signed, silent until IX
     const { wx, wz } = cellToWorld(level, level.w - 1, 4);
@@ -687,12 +728,13 @@ function buildLevel(level) {
     watchmen.push(w);
   }
   // pooled vision tiles + step hints
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 28; i++) { // 4 watchmen x 5 lit cells + slack
     const tile = new THREE.Group();
     const fill = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.94), MAT.vision);
     fill.rotation.x = -Math.PI / 2;
     const edge = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.47, 4), MAT.visionEdge);
     edge.rotation.x = -Math.PI / 2; edge.rotation.z = Math.PI / 4;
+    fill.renderOrder = 3; edge.renderOrder = 4;
     tile.add(fill, edge);
     tile.position.y = 0.016;
     tile.visible = false;
@@ -703,6 +745,7 @@ function buildLevel(level) {
     const hint = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.38, 24), MAT.stepHint);
     hint.rotation.x = -Math.PI / 2;
     hint.position.y = 0.014;
+    hint.renderOrder = 5;
     hint.visible = false;
     levelGroup.add(hint);
     stepHints.push(hint);
@@ -713,8 +756,8 @@ function buildLevel(level) {
 let camDist = 14, camTarget = new THREE.Vector3(0, 0, 0);
 function fitCamera(level) {
   const span = Math.max(level.w, level.h * 1.35);
-  camDist = span * 1.28;
-  camTarget.set(0, 0, -0.2);
+  camDist = span * 1.14;
+  camTarget.set(-1.15, 0, -0.2); // shift town right, clear of the log card
   resize();
 }
 function resize() {
@@ -722,8 +765,9 @@ function resize() {
   renderer.setSize(w, h);
   camera.aspect = w / h;
   const portrait = camera.aspect < 1;
+  camTarget.x = portrait ? 0 : -1.15;
   const dist = camDist * (portrait ? 2.15 : camera.aspect < 1.5 ? 1.3 : 1);
-  camera.position.set(0, dist * 0.92, dist * 0.78);
+  camera.position.set(0, dist * 1.02, dist * 0.7);
   camera.lookAt(camTarget);
   camera.updateProjectionMatrix();
 }
@@ -848,18 +892,26 @@ function updateHUD() {
   ].map((c) => `<span class="rule-chip">${c}</span>`).join('');
 }
 
-const CAUGHT_TEXT = {
-  lantern: 'Caught in the lantern light — the watchman\'s throw found you.',
-  adjacent: 'Too close — you stepped right beside the watchman.',
-  watchman: 'Straight into the watchman himself. The log will hear of this.',
-};
+// Caught wording names who moved into whom (M2 fix): 'step' is
+// the porter walking into trouble, 'patrol' is the watchman
+// walking into the porter.
+function caughtText(reason, phase) {
+  if (phase === 'patrol') {
+    if (reason === 'adjacent') return 'Too close — he patrolled right beside you as you waited.';
+    if (reason === 'watchman') return 'He walked straight into you on his round. The log will hear of this.';
+    return 'His lantern swung onto you as he patrolled — caught in the throw.';
+  }
+  if (reason === 'adjacent') return 'Too close — you stepped right beside the watchman.';
+  if (reason === 'watchman') return 'Straight into the watchman himself. The log will hear of this.';
+  return 'Caught in the lantern light — the watchman\'s throw found you.';
+}
 function describeEvents(events) {
   for (const e of events) {
     if (e.type === 'delivered') {
       setReadout(e.left === 0
         ? 'Last parcel delivered. Now the town gate, before the moves run out.'
         : `Parcel delivered — a sleepy thanks through the door. ${e.left} still in the satchel.`);
-    } else if (e.type === 'caught') setReadout(CAUGHT_TEXT[e.reason]);
+    } else if (e.type === 'caught') setReadout(caughtText(e.reason, e.phase));
     else if (e.type === 'home') setReadout(`Through the gate in ${e.moves} moves — rank ${e.rank}. The old town sleeps on.`);
     else if (e.type === 'spent') setReadout('The curfew bell tolls the last beat. The round is unfinished tonight.');
     else if (e.type === 'wait') setReadout('You wait in the shadow of a doorway, counting his footsteps.');
@@ -999,7 +1051,7 @@ function showEndcard() {
   } else if (state.status === 'caught') {
     $('end-title').textContent = 'Caught in the lantern light';
     $('rank-letter').textContent = '✕';
-    $('end-body').textContent = CAUGHT_TEXT[state.caughtReason] +
+    $('end-body').textContent = caughtText(state.caughtReason, state.caughtPhase) +
       ` The round ended on move ${state.moves} of ${level.budget}. Cross behind him, or wait for the turn.`;
     nextBtn.classList.add('hidden');
   } else {
@@ -1244,15 +1296,27 @@ function animate(now) {
     prop.userData.ring.scale.set(s, s, 1);
   });
   MAT.vision.opacity = (settings.flash ? 0.4 : 0.4 + Math.sin(elapsed * 3.4) * 0.08);
-  // fade a stall awning when a figure stands behind it (north
-  // side, away from camera) so exact cells stay readable
-  if (stallAwnings.length) {
+  // Occlusion cutaway (M3): fade a stall (canopy + counter) or a
+  // foreground south house when a figure stands in the row
+  // behind it, so exact cells stay readable by eye.
+  {
     const figures = [{ x: state.x, y: state.y },
       ...guardsAt(level, screen === 'menu' ? ambientPhase : state.moves)];
+    const fade = (entry, target) => {
+      for (const m of entry.mats)
+        m.opacity += (target - m.opacity) * Math.min(1, dt * 10);
+    };
     for (const aw of stallAwnings) {
       const hidden = figures.some((f) => f.y === aw.y - 1 && Math.abs(f.x - aw.x) <= 1);
-      const target = hidden ? 0.32 : 1;
-      aw.mat.opacity += (target - aw.mat.opacity) * Math.min(1, dt * 10);
+      fade(aw, hidden ? 0.16 : 1);
+    }
+    for (const fh of foregroundHouses) {
+      const hidden = figures.some((f) => f.y === fh.y - 1 && Math.abs(f.x - fh.x) <= 1);
+      // houses below a south-row gate/door stay half-faded so
+      // that cell's ground marker is always visible
+      const keyCell = [level.gate, ...level.doors].some(
+        (c) => c.y === fh.y - 1 && Math.abs(c.x - fh.x) <= 0);
+      fade(fh, hidden ? 0.18 : keyCell ? 0.42 : 1);
     }
   }
   mistBanks.forEach((mist, i) => {
@@ -1307,6 +1371,7 @@ window.__curfew = {
     status: state.status,
     rank: state.rank,
     caughtReason: state.caughtReason,
+    caughtPhase: state.caughtPhase,
     porter: { x: state.x, y: state.y },
     delivered: state.delivered.slice(),
     guards: guardsAt(level, screen === 'menu' ? ambientPhase : state.moves),

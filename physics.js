@@ -1,4 +1,4 @@
-// Curfew in the Old Town v0.2.0 — pure simulation.
+// Curfew in the Old Town v0.3.0 — pure simulation.
 // No DOM, no rendering, no randomness: the street grid, watchman
 // patrols, lantern vision, parcels, ranks and the exact solver
 // live here so the smoke and bot harnesses can certify every
@@ -17,7 +17,7 @@
 // inside the budget (par+4). There is no oracle: lantern cells
 // show where the watchmen can see, never where you should step.
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 export const DIRS = {
   N: { dx: 0, dy: -1, name: 'north' },
@@ -231,6 +231,137 @@ const STREET_DEFS = [
     ],
     par: 37, budget: 41,
   },
+  {
+    roman: 'VII', name: 'The Shadowed Arcade', sub: 'Dark alcoves line every lane',
+    hint: 'Shade this deep should hide a man, but not tonight — the alcoves are still sealed. Cross behind him as before.',
+    seed: 'shadow',
+    map: [
+      '#############',
+      '#P..s....s.D#',
+      '#....##.....#',
+      '#..s.....##.#',
+      '#.....D.....#',
+      '#.##....s...#',
+      '#G....D...s.#',
+      '#############',
+    ],
+    guards: [
+      { patrol: laneEW(3, 2, 7), offset: 6 },
+      { patrol: laneEW(5, 5, 10), offset: 3 },
+    ],
+    par: 35, budget: 39,
+  },
+  {
+    roman: 'VIII', name: 'The Gravel Court', sub: 'Loose stones underfoot — and the gate to the south-east',
+    hint: 'Gravel crunches here; your pebble pouch stays tied a little longer. The gate tonight is the far corner.',
+    seed: 'pebble',
+    map: [
+      '#############',
+      '#P....D.....#',
+      '#..##......D#',
+      '#...........#',
+      '#....##..##.#',
+      '#D..........#',
+      '#...##......#',
+      '#..........G#',
+      '#############',
+    ],
+    guards: [
+      { patrol: laneEW(3, 3, 9), offset: 0 },
+      { patrol: laneNS(11, 3, 6), offset: 3 },
+      { patrol: laneEW(5, 4, 9), offset: 0 },
+    ],
+    par: 38, budget: 42,
+  },
+  {
+    roman: 'IX', name: 'Six Beats to the Bell', sub: 'The bell frame looms over the yard',
+    hint: 'The bell is still silent, but count in sixes anyway — its halt is coming. Three rounds, three lanterns.',
+    seed: 'bell',
+    map: [
+      '#############',
+      '#P.........D#',
+      '#..##...##..#',
+      '#...........#',
+      '#....D......#',
+      '#.##.....##.#',
+      '#...........#',
+      '#G...D......#',
+      '#############',
+    ],
+    guards: [
+      { patrol: laneEW(3, 2, 8), offset: 2 },
+      { patrol: laneEW(6, 5, 11), offset: 4 },
+      { patrol: laneNS(6, 3, 6), offset: 0 },
+    ],
+    par: 40, budget: 44,
+  },
+  {
+    roman: 'X', name: 'Arcade and Gravel', sub: 'Four parcels where the arcade meets the court',
+    hint: 'Alcoves and gravel together, and four doors to feed. Delivery order is half the puzzle now.',
+    seed: 'shadow',
+    map: [
+      '###############',
+      '#P..s......s.D#',
+      '#....##.......#',
+      '#..s.......##.#',
+      '#......D......#',
+      '#.##......s...#',
+      '#....D....##..#',
+      '#G......D...s.#',
+      '###############',
+    ],
+    guards: [
+      { patrol: laneEW(3, 2, 8), offset: 7 },
+      { patrol: laneEW(5, 6, 12), offset: 5 },
+      { patrol: laneNS(13, 2, 5), offset: 2 },
+    ],
+    par: 46, budget: 50,
+  },
+  {
+    roman: 'XI', name: 'The Tolling Arcade', sub: 'A breath before the last round',
+    hint: 'Four parcels, three lanterns, and the bell frame watching. Save your nerve for the final street.',
+    seed: 'bell',
+    map: [
+      '###############',
+      '#P.....s.....D#',
+      '#..##......##.#',
+      '#.............#',
+      '#....D....s...#',
+      '#.##......##..#',
+      '#..D..........#',
+      '#G.....s...D..#',
+      '###############',
+    ],
+    guards: [
+      { patrol: laneEW(3, 3, 9), offset: 5 },
+      { patrol: laneEW(6, 5, 12), offset: 6 },
+      { patrol: laneNS(7, 3, 6), offset: 0 },
+    ],
+    par: 44, budget: 48,
+  },
+  {
+    roman: 'XII', name: 'The Last Round Before Dawn', sub: 'Five parcels, four watchmen, one gate',
+    hint: 'Every lane watched, every alcove sealed, dawn coming. This is the round the log will remember.',
+    seed: 'shadow',
+    map: [
+      '###############',
+      '#P..s......s.D#',
+      '#....##....##.#',
+      '#..s..........#',
+      '#.##..D....s..#',
+      '#......##.....#',
+      '#..D......s.D.#',
+      '#G.....D......#',
+      '###############',
+    ],
+    guards: [
+      { patrol: laneEW(3, 2, 8), offset: 5 },
+      { patrol: laneEW(5, 9, 13), offset: 2 },
+      { patrol: laneNS(13, 2, 5), offset: 0 },
+      { patrol: laneNS(4, 4, 7), offset: 0 },
+    ],
+    par: 51, budget: 55,
+  },
 ];
 
 export const LEVELS = STREET_DEFS.map((def, i) => ({
@@ -246,9 +377,9 @@ export const LEVELS = STREET_DEFS.map((def, i) => ({
   systems: { ...SYSTEMS },
 }));
 
-// Streets VII–XII are sealed in the notice board until later
-// milestones build them (M3: VII–XII, systems unsealed at M4).
-export const SEALED_STREETS = ['VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+// All twelve streets are built (M3); the depth systems they
+// anticipate stay sealed until M4 unseals them street by street.
+export const SEALED_STREETS = [];
 
 export function isWall(level, x, y) {
   if (x < 0 || y < 0 || x >= level.w || y >= level.h) return true;
@@ -318,6 +449,7 @@ export function initialState(level) {
     status: 'sneaking', // 'sneaking' | 'caught' | 'spent' | 'home'
     rank: null,
     caughtReason: null,
+    caughtPhase: null, // 'step' | 'patrol' — who moved into whom
   };
 }
 
@@ -366,7 +498,7 @@ export function step(level, state, action) {
   const caughtNow = caughtBy(level, x, y, guardsAt(level, state.moves));
   if (caughtNow) {
     events.push({ type: 'caught', ...caughtNow, phase: 'step' });
-    return { state: { ...base, status: 'caught', caughtReason: caughtNow.reason }, events, denied: null };
+    return { state: { ...base, status: 'caught', caughtReason: caughtNow.reason, caughtPhase: 'step' }, events, denied: null };
   }
   if (delivered.every(Boolean) && x === level.gate.x && y === level.gate.y) {
     const rank = rankFor(level, moves);
@@ -376,7 +508,7 @@ export function step(level, state, action) {
   const caughtAfter = caughtBy(level, x, y, guardsAt(level, moves));
   if (caughtAfter) {
     events.push({ type: 'caught', ...caughtAfter, phase: 'patrol' });
-    return { state: { ...base, status: 'caught', caughtReason: caughtAfter.reason }, events, denied: null };
+    return { state: { ...base, status: 'caught', caughtReason: caughtAfter.reason, caughtPhase: 'patrol' }, events, denied: null };
   }
   if (moves >= level.budget) {
     events.push({ type: 'spent', moves });
