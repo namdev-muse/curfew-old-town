@@ -177,8 +177,8 @@ body {
 }
 .sw.lantern { background: #f0a832; }
 .sw.door { background: #7a4a2b; }
-.sw.gate { background: #4a5a8a; }
-.sw.watch { background: #232850; }
+.sw.gate { background: #e8dcc0; }
+.sw.watch { background: #7fb0ff; }
 #rule-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
 .rule-chip {
   font-size: 12px; font-variant: small-caps; letter-spacing: .04em;

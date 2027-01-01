@@ -190,7 +190,7 @@ const MAT = {
   // depthTest off (M3 readability): a lantern-lit cobble behind a
   // stall must still read as lit — exact cells over realism.
   vision: new THREE.MeshBasicMaterial({
-    color: 0xff9a1e, transparent: true, opacity: 0.38, depthWrite: false, depthTest: false }),
+    color: 0xff9a1e, transparent: true, opacity: 0.46, depthWrite: false, depthTest: false }),
   visionEdge: new THREE.MeshBasicMaterial({
     color: 0xffc46b, transparent: true, opacity: 0.75, depthWrite: false, depthTest: false }),
   stepHint: new THREE.MeshBasicMaterial({
@@ -329,7 +329,7 @@ function buildLantern(scale = 1) {
 // A ground ring marking exactly which cobble a figure stands on.
 // depthTest off + high renderOrder: it stays readable even when a
 // market stall hides the figure itself (M1 playtest caveat).
-function cellRing(color) {
+function cellRing(color, facingChevron = false) {
   const g = new THREE.Group();
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.46, 32),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
@@ -345,6 +345,18 @@ function cellRing(color) {
   beam.position.y = 0.75;
   beam.renderOrder = 6;
   g.add(beam);
+  if (facingChevron) {
+    // a small chevron on the ring's facing edge (the figure group
+    // rotates with facing), so patrol direction reads even when
+    // the body is behind a stall — facing, never a suggested move
+    const chev = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.26, 3),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+    chev.rotation.x = -Math.PI / 2;
+    chev.rotation.z = Math.PI;
+    chev.position.set(0, 0.035, 0.52);
+    chev.renderOrder = 6;
+    g.add(chev);
+  }
   return g;
 }
 function buildPorter(withPouch) {
@@ -395,7 +407,7 @@ function buildPorter(withPouch) {
     body.add(cyl(0.07, 0.09, 0.07, MAT.timberDark, -0.3, 0.66, 0.14, 10));
     body.add(ball(0.045, mat(0x9aa3b5, 0.9), -0.3, 0.72, 0.14)); // one pebble peeking
   }
-  g.add(cellRing(0xf3e3b3)); // cream ring: the porter's cobble
+  g.add(cellRing(0xffb03a)); // amber ring: the porter's cobble
   const bootL = box(0.13, 0.09, 0.24, MAT.timberDark, -0.13, 0.045, 0.03);
   const bootR = box(0.13, 0.09, 0.24, MAT.timberDark, 0.13, 0.045, 0.03);
   g.add(bootL, bootR);
@@ -435,7 +447,7 @@ function buildWatchman() {
   const arm = cyl(0.06, 0.07, 0.5, MAT.watchCoat, 0.3, 0.95, 0.14, 10);
   arm.rotation.z = -0.55; arm.rotation.x = -0.45;
   body.add(arm);
-  g.add(cellRing(0x9fb4e8)); // silver ring: the watchman's cobble
+  g.add(cellRing(0x7fb0ff, true)); // icy-blue ring + facing chevron: the watchman's cobble
   const bootL = box(0.14, 0.1, 0.27, MAT.iron, -0.14, 0.05, 0.04);
   const bootR = box(0.14, 0.1, 0.27, MAT.iron, 0.14, 0.05, 0.04);
   g.add(bootL, bootR);
@@ -598,12 +610,12 @@ function buildGateProp() {
   const lampR = buildLantern(1.0); lampR.position.set(0.52, 1.72, 0.02);
   g.add(lampL, lampR);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.47, 28),
-    new THREE.MeshBasicMaterial({ color: 0x9fb4e8, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }));
+    new THREE.MeshBasicMaterial({ color: 0xf3e3b3, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.021;
   ring.renderOrder = 5;
   g.add(ring);
   const cellMark = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 4),
-    new THREE.MeshBasicMaterial({ color: 0x9fb4e8, transparent: true, opacity: 0.7, depthWrite: false, depthTest: false }));
+    new THREE.MeshBasicMaterial({ color: 0xf3e3b3, transparent: true, opacity: 0.75, depthWrite: false, depthTest: false }));
   cellMark.rotation.x = -Math.PI / 2; cellMark.rotation.z = Math.PI / 4;
   cellMark.position.y = 0.018;
   cellMark.renderOrder = 5;
@@ -1295,7 +1307,7 @@ function animate(now) {
     const s = 1 + Math.sin(elapsed * 3 + i * 2) * 0.07;
     prop.userData.ring.scale.set(s, s, 1);
   });
-  MAT.vision.opacity = (settings.flash ? 0.4 : 0.4 + Math.sin(elapsed * 3.4) * 0.08);
+  MAT.vision.opacity = (settings.flash ? 0.44 : 0.46 + Math.sin(elapsed * 3.4) * 0.07);
   // Occlusion cutaway (M3): fade a stall (canopy + counter) or a
   // foreground south house when a figure stands in the row
   // behind it, so exact cells stay readable by eye.
